@@ -40,4 +40,4 @@ export interface Handlers {
   subscribe(request: Request): Promise<Response>;
 }
 export declare function newsletter(opts: NewsletterOptions): Handlers;
-export declare function newsletterFromEnv(env?: Record<string, string | undefined>, overrides: Partial<NewsletterOptions> & { store: Store }): Handlers;
+export declare function newsletterFromEnv(env: Record<string, string | undefined> | undefined, overrides: Partial<NewsletterOptions> & { store: Store }): Handlers;
