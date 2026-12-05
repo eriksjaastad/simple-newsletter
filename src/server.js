@@ -124,7 +124,13 @@ export function newsletter(opts) {
       console.error('site-newsletter: Turnstile check failed', err.message);
       return json({ error: 'unavailable' }, 503);
     }
-    const over = await spend({ ip, emailKey: await sha256Hex(email) }, { store, limits, now: now() });
+    let over;
+    try {
+      over = await spend({ ip, emailKey: await sha256Hex(email) }, { store, limits, now: now() });
+    } catch (err) {
+      console.error('site-newsletter: send budget store failed', err.message);
+      return json({ error: 'unavailable' }, 503);
+    }
     if (over) return json({ error: 'busy' }, 429);
     // Visitor ids from site-tracking ride in the token, so confirm can join sign_up to
     // the visitor who filled in the form.
@@ -185,6 +191,15 @@ export function newsletter(opts) {
     }
   }
 
+  async function firstSignUp(email) {
+    try {
+      return (await store.incr(`newsletter:signup:${await sha256Hex(email)}`, CONFIRM_TTL)) === 1;
+    } catch (err) {
+      console.warn('site-newsletter: send budget store failed, sign_up skipped', err.message);
+      return false;
+    }
+  }
+
   /** GET: a confirm button. POST: join the list and send sign_up. */
   async function confirm(request) {
     if (request.method !== 'GET' && request.method !== 'POST') return page('Not allowed', '', 405);
@@ -204,7 +219,9 @@ export function newsletter(opts) {
     if (result.suppressed) {
       return page('Not subscribed', p('This address asked earlier to get no newsletters from us, so it was not subscribed.'));
     }
-    await signUp(data);
+    // One sign_up per new subscription: the sender says whether the reader just joined,
+    // and the shared store settles two confirms racing on separate instances.
+    if (result.added && (await firstSignUp(data.e))) await signUp(data);
     return page('You are subscribed', p(`Thanks! The ${siteName} newsletter will come to ${data.e}.`));
   }
 

@@ -48,20 +48,35 @@ export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fe
     if (typeof reply?.id !== 'string' || !reply.id) throw new Error(`site-newsletter: Resend ${what} reply has no id`);
     return { id: reply.id };
   };
+  async function inSegment(email) {
+    let after;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const query = new URLSearchParams({ limit: String(PAGE), ...(after && { after }) });
+      const { data, has_more } = await call('GET', `${contact(email)}/segments?${query}`);
+      if (!Array.isArray(data) || typeof has_more !== 'boolean') throw new Error('site-newsletter: Resend segment list reply is malformed');
+      if (data.some((seg) => seg?.id === segmentId)) return true;
+      if (!has_more || !data.length) return false;
+      after = data[data.length - 1].id;
+    }
+    throw new Error('site-newsletter: contact segment list did not end');
+  }
   return {
     name: 'resend',
     // An unconfirmed contact is one outside the site's segment. 409: it already exists,
     // perhaps on another site's list, which is fine.
     async addContact(email) { await call('POST', '/contacts', { email }, { ok: [409] }); },
+    // added: whether the contact just joined, so a repeat confirm sends no second sign_up.
     async confirmContact(email) {
       const segment = needSegment();
       const topic = needTopic();
       const found = await call('GET', contact(email));
       if (typeof found?.unsubscribed !== 'boolean') throw new Error('site-newsletter: Resend contact reply has no unsubscribed flag');
-      if (found.unsubscribed) return { suppressed: true };
-      await call('POST', `${contact(email)}/segments/${segment}`);
+      if (found.unsubscribed) return { suppressed: true, added: false };
+      const member = await inSegment(email);
+      if (!member) await call('POST', `${contact(email)}/segments/${segment}`);
+      // Every time: a returning reader may have opted out of the topic on Resend's page.
       await call('PATCH', `${contact(email)}/topics`, [{ id: topic, subscription: 'opt_in' }]);
-      return { suppressed: false };
+      return { suppressed: false, added: !member };
     },
     // 404: already gone, so unsubscribing twice succeeds.
     async removeContact(email) { await call('DELETE', `${contact(email)}/segments/${needSegment()}`, undefined, { ok: [404] }); },
@@ -119,9 +134,10 @@ export function fakeSender() {
     sent,
     async addContact(email) { if (!contacts.has(email)) contacts.set(email, 'pending'); },
     async confirmContact(email) {
-      if (suppressed.has(email)) return { suppressed: true };
+      if (suppressed.has(email)) return { suppressed: true, added: false };
+      const added = contacts.get(email) !== 'subscribed';
       contacts.set(email, 'subscribed');
-      return { suppressed: false };
+      return { suppressed: false, added };
     },
     async removeContact(email) { contacts.delete(email); },
     async sendMail(mail) { return send(mail); },

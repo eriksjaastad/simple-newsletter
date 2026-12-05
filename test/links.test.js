@@ -5,8 +5,7 @@ import { newsletter, personalizer, fakeSender, signToken, memoryStore, UNSUBSCRI
 const secret = 'test-secret-that-is-at-least-32-characters';
 const quiet = (t, level = 'error') => t.mock.method(console, level, () => {});
 
-function setup(extra = {}) {
-  const sender = fakeSender();
+function setup({ sender = fakeSender(), ...extra } = {}) {
   const tracked = [];
   const tracking = { trackServer: async (...args) => { tracked.push(args); return { ga4: 'sent', posthog: 'sent' }; } };
   const nl = newsletter({ siteUrl: 'https://example.com', siteName: 'Example', from: 'news@example.com', secret,
@@ -65,6 +64,31 @@ test('confirm still subscribes when analytics fails or site-tracking is absent',
   const absent = setup({ tracking: undefined });
   assert.equal((await absent.nl.confirm(at('/c', tok, 'POST'))).status, 200);
   assert.equal(absent.sender.contacts.get('a@example.com'), 'subscribed');
+});
+
+test('repeat and racing confirms send sign_up once, and a retry after a failure still counts', async (t) => {
+  quiet(t);
+  const store = memoryStore();
+  const a = setup({ store });
+  const b = setup({ store, sender: a.sender });
+  const tracked = () => a.tracked.length + b.tracked.length;
+  const t1 = await token('confirm', { e: 'a@example.com' });
+  const t2 = await token('confirm', { e: 'a@example.com', c: 'other' });
+  // Two instances racing: the fake sender reports added to both, the store lets one through.
+  await Promise.all([a.nl.confirm(at('/c', t1, 'POST')), b.nl.confirm(at('/c', t1, 'POST'))]);
+  assert.equal(tracked(), 1);
+  await a.nl.confirm(at('/c', t1, 'POST'));
+  await b.nl.confirm(at('/c', t2, 'POST')); // a fresh token for a reader already on the list
+  assert.equal(tracked(), 1);
+  // A sender failure sends nothing; the retry then subscribes and counts once.
+  const c = setup();
+  const confirmContact = c.sender.confirmContact;
+  c.sender.confirmContact = async () => { throw new Error('down'); };
+  const t3 = await token('confirm', { e: 'z@example.com' });
+  assert.equal((await c.nl.confirm(at('/c', t3, 'POST'))).status, 502);
+  c.sender.confirmContact = confirmContact;
+  assert.equal((await c.nl.confirm(at('/c', t3, 'POST'))).status, 200);
+  assert.equal(c.tracked.length, 1);
 });
 
 test('confirm reports a sender failure', async (t) => {
