@@ -121,12 +121,16 @@ test('fake sender keeps contacts and sends a broadcast per confirmed reader', as
   assert.deepEqual(await s.confirmContact('b@example.com'), { suppressed: false });
   s.suppressed.add('c@example.com');
   assert.deepEqual(await s.confirmContact('c@example.com'), { suppressed: true });
+  await s.addContact('d@example.com');
+  await s.confirmContact('d@example.com');
+  s.suppressed.add('d@example.com'); // stopped all mail after confirming
+  s.contacts.delete('a@example.com');
   const out = await s.sendBroadcast({ from: 'n@example.com', subject: 'S', html: `x ${UNSUBSCRIBE_PLACEHOLDER}`,
     personalize: async (to) => ({ unsubscribeUrl: `https://e.com/u?${to}`, headers: { 'X-To': to } }) });
   assert.equal(out.count, 1);
   assert.deepEqual(s.sent, [{ from: 'n@example.com', to: 'b@example.com', subject: 'S',
     html: 'x https://e.com/u?b@example.com', text: undefined, headers: { 'X-To': 'b@example.com' } }]);
-  assert.deepEqual(await s.countContacts(), { count: 2, ids: ['a@example.com', 'b@example.com'] });
+  assert.deepEqual(await s.countContacts(), { count: 2, ids: ['b@example.com', 'd@example.com'] });
 });
 
 test('senderFromEnv picks Resend by default, the fake on request, and refuses others', () => {

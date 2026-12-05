@@ -129,7 +129,7 @@ export function fakeSender() {
       if (!personalize) throw new TypeError('site-newsletter: a per-recipient broadcast needs personalize');
       let count = 0;
       for (const [to, status] of contacts) {
-        if (status !== 'subscribed') continue;
+        if (status !== 'subscribed' || suppressed.has(to)) continue;
         const { unsubscribeUrl, headers } = await personalize(to);
         const fill = (s) => s?.replaceAll(UNSUBSCRIBE_PLACEHOLDER, unsubscribeUrl);
         send({ from, to, subject, html: fill(html), text: fill(text), headers });
