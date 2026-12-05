@@ -36,9 +36,9 @@ export interface NewsletterOptions {
   store: Store;
   limits?: Limits;
   paths?: { confirm?: string; unsubscribe?: string };
-  /** A module with trackServer (e.g. site-tracking's server module) to send sign_up; leave out or null for none. */
+  /** A module with trackServer (e.g. easy-tracking's server module) to send sign_up; leave out or null for none. */
   tracking?: { trackServer: (...args: any[]) => Promise<unknown> } | null;
-  /** Passed to site-tracking's trackServer as its options. */
+  /** Passed to easy-tracking's trackServer as its options. */
   analytics?: { ga4?: { measurementId: string; apiSecret: string }; posthog?: { apiKey: string; host?: string } };
   fetch?: typeof fetch;
   now?: () => number;
