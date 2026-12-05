@@ -1,11 +1,11 @@
-// The send budget for mail anyone can trigger (SITE-STANDARD: forms that send mail get
-// Turnstile and a daily budget). Counters live in a store with one method:
+// The send budget for mail anyone can trigger: a public form that sends mail needs a bot
+// check (Turnstile) and a daily cap. Counters live in a store with one method:
 //   incr(key, ttlSeconds) -> Promise<number>  the count after adding one; the key expires
 //                                              ttlSeconds after it was first set
 // The store is required, so nobody gets per-instance limits by accident. memoryStore()
 // lasts as long as the process: right for tests and one long-lived server, but on
-// serverless each instance and cold start counts on its own. Production on Vercel needs
-// a shared store: the sites' one Upstash Redis database (INCR, then EXPIRE key ttl NX).
+// serverless each instance and cold start counts on its own. Production on serverless needs
+// a shared store, such as Upstash Redis (INCR, then EXPIRE key ttl NX).
 
 export const DEFAULT_LIMITS = Object.freeze({
   perIpPerDay: 5,

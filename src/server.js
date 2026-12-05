@@ -1,6 +1,6 @@
 // Server side: framework-free handlers that take a Request and return a Response, for
 // Vercel functions, middleware or any web-standard runtime. Keys come from the
-// environment (Doppler at runtime), never from files.
+// environment (for example a secrets manager such as Doppler), never from files.
 
 import { signToken, verifyToken, checkSecret } from './tokens.js';
 import { spend, count, DEFAULT_LIMITS } from './budget.js';
@@ -99,7 +99,7 @@ export function newsletter(opts) {
   if (typeof opts.store?.incr !== 'function') {
     throw new TypeError('site-newsletter: pass a send budget store: a shared one in production, memoryStore() only for one process');
   }
-  // Sites share one store (one Upstash database), so every key starts with this site's host.
+  // Several sites may share one store, so every key starts with this site's host.
   const host = new URL(origin).host;
   const store = { incr: (key, ttl) => opts.store.incr(`${host}:${key}`, ttl) };
   const link = (path, token) => linkTo(origin, path, token);
