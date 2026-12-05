@@ -1,4 +1,4 @@
-# easy-newsletter
+# simple-newsletter
 
 A newsletter for your website: a sign-up form, double opt-in, one-click unsubscribe and a
 command to send each issue. It's plain web-standard JavaScript with no runtime
@@ -7,31 +7,38 @@ an afternoon.
 
 ## Before you start: what you need
 
-Have these ready first, so you don't hit a wall halfway through. All of them have a free
-tier at the time of writing.
+Every account below has to exist before step 1, so set them all up first and nobody gets
+stuck halfway. Prices and limits were checked on 2026-12-05; follow the links for today's
+numbers. Setup times are rough guesses for someone doing it the first time.
 
-- **A domain** you control (you'll add DNS records to it), with the site served over
-  `https`.
-- **Vercel** to host the site's server route. The handlers also run on other hosts with
-  the Fetch API and Web Crypto, but this guide uses Vercel.
-- **Node.js 18.17 or later** (`engines` in `package.json`).
-- **A Resend account** ([resend.com](https://resend.com)) with:
-  - your domain added and verified (Resend shows the DNS records to add),
-  - a **full-access** API key (a sending-only key can send mail but cannot manage
-    contacts or broadcasts),
-  - a **segment** and a **topic** for the site's list (set the topic's default
-    subscription to opt in).
-- **A Cloudflare Turnstile widget** for your domain (a free Cloudflare account; your site
-  does not have to be on Cloudflare). It gives you a site key for the page and a secret
-  key for the server.
-- **A Redis store** for the send budget's counters. The easy way is **Upstash through the
-  Vercel Marketplace**: in your Vercel project, open the Storage tab (or Marketplace →
-  Upstash), create an Upstash Redis database and connect it to the project. Vercel can
+| Account | What it's for | Cost and main free-tier limit | Rough setup time |
+| --- | --- | --- | --- |
+| **A domain** you control, served over `https` | Your site's address; Resend sends from it | Not free: a yearly fee at any registrar (skip if you have one) | 10 minutes, plus waiting for DNS |
+| **[Vercel](https://vercel.com)** | Hosts the site and the newsletter's server route | Free Hobby plan: 1,000,000 function calls and 100 GB transfer a month ([pricing](https://vercel.com/pricing), [Hobby plan](https://vercel.com/docs/plans/hobby)); check the pricing page for commercial-use terms | 5 minutes |
+| **[Resend](https://resend.com)**, with your domain verified | Sends the confirm mails and the newsletter, and keeps the list | Free plan: 100 emails a day, 3,000 a month, 1,000 contacts, 3 domains ([pricing](https://resend.com/pricing)) | 15 minutes, plus waiting for the DNS records to verify |
+| **[Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/)** | The bot check on the sign-up form | Free: up to 20 widgets, no cap on checks ([plans](https://developers.cloudflare.com/turnstile/plans/)) | 5 minutes |
+| **[Upstash Redis](https://upstash.com)**, through the Vercel Marketplace | Counters for the daily send budget | Free plan: 500,000 commands and 10 GB transfer a month, 1 database ([pricing](https://upstash.com/pricing/redis)); a sign-up uses under 10 commands | 5 minutes |
+| **[PostHog](https://posthog.com)** and/or **[GA4](https://analytics.google.com)**, *only if* you want a `sign_up` event through [simple-ab-testing](https://github.com/eriksjaastad/simple-ab-testing) | Counting sign-ups in your analytics | PostHog: 1,000,000 events a month free ([pricing](https://posthog.com/pricing)). GA4: free standard tier; check [Google's limits](https://support.google.com/analytics/answer/9267744) | 10 to 15 minutes each |
+
+You also need **Node.js 18.17 or later** (`engines` in `package.json`).
+
+What to set up in each:
+
+- **Resend:** add your domain and add the DNS records Resend shows; create a
+  **full-access** API key (a sending-only key can send mail but cannot manage contacts or
+  broadcasts); create a **segment** and a **topic** for the site's list (set the topic's
+  default subscription to opt in).
+- **Cloudflare Turnstile:** a free Cloudflare account (your site does not have to be on
+  Cloudflare); add a widget for your domain. It gives you a site key for the page and a
+  secret key for the server.
+- **Upstash, the easy way:** in your Vercel project, open the Storage tab (or Marketplace
+  → Upstash), create an Upstash Redis database and connect it to the project. Vercel can
   manage the Upstash account for you, so there is no separate sign-up, and the
   connection variables land in your project. Vercel's Redis integrations name them
   `KV_REST_API_URL` and `KV_REST_API_TOKEN` (kept from the retired Vercel KV); confirm
   the names in your project's Settings → Environment Variables. Redeploy before they
-  apply, and `vercel env pull` brings them to your machine. (Sources:
+  apply, and `vercel env pull` brings them to your machine. Check the plan Vercel offers
+  when you create it. (Sources:
   [Vercel Redis](https://vercel.com/docs/redis),
   [Vercel Marketplace storage](https://vercel.com/docs/marketplace-storage),
   [Upstash's Vercel guide](https://upstash.com/docs/redis/howto/vercelintegration).)
@@ -53,7 +60,7 @@ tier at the time of writing.
 - **A contact-count alert** (`newsletter-count`) for a daily scheduled job.
 - **An optional `sign_up` analytics event** on confirmation, through a `trackServer`
   function such as the one in the companion
-  [easy-tracking](https://github.com/eriksjaastad/easy-tracking) package.
+  [simple-ab-testing](https://github.com/eriksjaastad/simple-ab-testing) package.
 - **Resend behind a swappable sender interface**, so another mail service is a new sender
   object, not a rewrite of your routes.
 
@@ -76,7 +83,7 @@ secret.
 ### What you do
 
 1. **Install** the package (see [Install](#install)).
-   Check: `node -e "import('@eriksjaastad/easy-newsletter/server').then((m) => console.log(typeof m.newsletterFromEnv))"`
+   Check: `node -e "import('@eriksjaastad/simple-newsletter/server').then((m) => console.log(typeof m.newsletterFromEnv))"`
    prints `function`.
 2. **Write the Vercel function** from [Quick start step 1](#1-the-server-route-a-vercel-function),
    and set the non-secret variables: `NEWSLETTER_SITE_URL`, `NEWSLETTER_SITE_NAME`,
@@ -115,7 +122,7 @@ secret.
 7. **A redeploy**, so the new variables apply.
    Check: `curl -i https://YOUR-SITE/api/newsletter/subscribe` returns `405` with
    `{"error":"method"}`. A `500` means the function failed at startup, usually a missing
-   or too-short variable; the Vercel function log has a line containing `easy-newsletter:`
+   or too-short variable; the Vercel function log has a line containing `simple-newsletter:`
    that names it.
    Check: `curl -i -X POST -H 'content-type: application/json' -d '{"email":"not-an-address"}' https://YOUR-SITE/api/newsletter/subscribe`
    returns `400` with `{"error":"bad_email"}`.
@@ -128,6 +135,12 @@ secret.
    wrong), `503 unavailable` (Turnstile or the Redis store failed; the log says which),
    `502 unavailable` (Resend refused; the log has Resend's status).
 
+9. **Optional: analytics keys**, only if your human wants the `sign_up` event. Install
+   [simple-ab-testing](https://github.com/eriksjaastad/simple-ab-testing), pass its
+   server module as `tracking` and its options as `analytics` (see
+   [Analytics](#analytics-optional)); your human adds the PostHog or GA4 keys to the
+   environment.
+
 When all of that passes, the site is ready. The first real issue goes out with
 `newsletter-send ... --send`; see [Known limits](#known-limits) for the one thing to check
 in it.
@@ -135,13 +148,13 @@ in it.
 ## Install
 
 ```sh
-npm install github:eriksjaastad/easy-newsletter#v0.2.0
+npm install github:eriksjaastad/simple-newsletter#v0.3.0
 ```
 
 The package has two entry points:
 
-- `@eriksjaastad/easy-newsletter` (browser): `signupForm`, `MESSAGES`
-- `@eriksjaastad/easy-newsletter/server`: `newsletterFromEnv`, `newsletter`, `personalizer`,
+- `@eriksjaastad/simple-newsletter` (browser): `signupForm`, `MESSAGES`
+- `@eriksjaastad/simple-newsletter/server`: `newsletterFromEnv`, `newsletter`, `personalizer`,
   `memoryStore`, `resendSender`, `fakeSender`, `senderFromEnv`, `signToken`,
   `verifyToken`, `normalizeEmail`, `escapeHtml` and constants
 
@@ -153,7 +166,7 @@ TypeScript declarations ship in `src/*.d.ts`.
 
 ```js
 // api/newsletter/[action].js
-import { newsletterFromEnv } from '@eriksjaastad/easy-newsletter/server';
+import { newsletterFromEnv } from '@eriksjaastad/simple-newsletter/server';
 
 const env = process.env;
 
@@ -207,13 +220,13 @@ has. Any store with the same `incr` contract works.
 </form>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <script type="module">
-  import { signupForm } from '@eriksjaastad/easy-newsletter';
+  import { signupForm } from '@eriksjaastad/simple-newsletter';
   signupForm(document.querySelector('form[action="/api/newsletter/subscribe"]'));
 </script>
 ```
 
 With a bundler the bare import works as written. A static site with no build step can
-copy `node_modules/@eriksjaastad/easy-newsletter/src/browser.js` (it has no imports) into
+copy `node_modules/@eriksjaastad/simple-newsletter/src/browser.js` (it has no imports) into
 its public folder and import it by path, or map the name with an import map.
 
 `signupForm(form, options)` options: `endpoint` (defaults to the form's `action`),
@@ -305,8 +318,8 @@ When a confirmation succeeds for the first time, the server calls
 `clientId` and `distinctId` are whatever the form's `ids` option returned at sign-up; they
 travel inside the signed confirm token. `analytics` is passed through unchanged.
 
-- Pass `tracking` as any object with a `trackServer` function (easy-tracking's
-  `@eriksjaastad/easy-tracking/server` module has this shape).
+- Pass `tracking` as any object with a `trackServer` function (simple-ab-testing's
+  `@eriksjaastad/simple-ab-testing/server` module has this shape).
 - Leave `tracking` out, or pass `null`, and no event is sent. The package never imports
   an analytics module by name on its own.
 
@@ -324,8 +337,8 @@ A failed analytics call is logged and never fails the confirmation.
   links are made by `personalizer()` for senders that mail each reader themselves.
 - A reader who chose "unsubscribe from all" on Resend's page is never re-subscribed by a
   later sign-up; the confirm page tells them so. The package never clears that flag.
-- At the time of writing, Resend's free plan allows 100 transactional mails a day
-  (confirm mails count) and a limited number of marketing contacts per account. Check
+- On 2026-12-05, Resend's free plan allowed 100 emails a day and 3,000 a month (confirm
+  mails count) and 1,000 contacts per account. Check
   [resend.com/pricing](https://resend.com/pricing) for current limits.
 
 ### Other mail services
@@ -349,7 +362,7 @@ Both read their keys from the environment, never from flags, and print `--help`.
 The commands do not read `.env` files, so put the variables in the environment when you
 run them. With a secrets manager: `doppler run -- npx newsletter-count`. With the file
 `vercel env pull` wrote (Node 20.6 or later):
-`node --env-file=.env.local node_modules/@eriksjaastad/easy-newsletter/bin/newsletter-count.js`
+`node --env-file=.env.local node_modules/@eriksjaastad/simple-newsletter/bin/newsletter-count.js`
 (use the file name `vercel env pull` reported).
 
 ### `newsletter-send`
@@ -444,7 +457,7 @@ Tests use `node:test` and never touch the network: `fetch` and the sender are in
 ## Tell us what you think
 
 Did it work for you? Did your agent get stuck somewhere? Please
-[open an issue](https://github.com/eriksjaastad/easy-newsletter/issues) and tell us,
+[open an issue](https://github.com/eriksjaastad/simple-newsletter/issues) and tell us,
 whether you like it or not. Both kinds help.
 
 Pull requests are welcome too. Please keep the package free of runtime dependencies, add
