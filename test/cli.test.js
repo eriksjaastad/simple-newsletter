@@ -78,6 +78,16 @@ test('newsletter-send refuses a newsletter without an unsubscribe link, and bad 
   assert.equal(await sendMain(['--bogus'], env, io()), 1);
 });
 
+test('newsletter-send dry run fails on settings a real send would miss', async () => {
+  const dir = await files();
+  const noTopic = io({ sender: resendSender({ apiKey: 'k', segmentId: 'seg_1', fetch: async () => { throw new Error('no network'); } }) });
+  assert.equal(await sendMain(['--subject', 'S', '--html', join(dir, 'a.html')], env, noTopic), 1);
+  assert.match(noTopic.lines.err[0], /NEWSLETTER_TOPIC_ID/);
+  const noSecret = io({ sender: fakeSender() });
+  assert.equal(await sendMain(['--subject', 'S', '--html', join(dir, 'a.html')], { ...env, NEWSLETTER_SECRET: '' }, noSecret), 1);
+  assert.match(noSecret.lines.err[0], /NEWSLETTER_SECRET/);
+});
+
 test('newsletter-send reports a failed send with exit 1', async () => {
   const dir = await files();
   const sender = fakeSender();

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newsletter, personalizer, fakeSender, signToken, memoryStore, UNSUBSCRIBE_TTL } from '../src/server.js';
+import { newsletter, personalizer, fakeSender, resendSender, signToken, memoryStore, UNSUBSCRIBE_TTL } from '../src/server.js';
 
 const secret = 'test-secret-that-is-at-least-32-characters';
 const quiet = (t, level = 'error') => t.mock.method(console, level, () => {});
@@ -90,6 +90,30 @@ test('one token sends sign_up once; a fresh sign-up and a retry after a partial 
   c.sender.confirmContact = confirmContact;
   assert.equal((await c.nl.confirm(at('/c', t3, 'POST'))).status, 200);
   assert.equal(c.tracked.length, 1);
+});
+
+test('a Resend confirm whose topic write failed recovers on retry, with one sign_up', async (t) => {
+  quiet(t);
+  let topicWrites = 0;
+  const inSegment = new Set();
+  const fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (init.method === 'GET') return Response.json({ id: 'c1', unsubscribed: false });
+    if (init.method === 'POST' && path.endsWith('/segments/seg_1')) {
+      if (inSegment.has(path)) return Response.json({ message: 'already in segment' }, { status: 409 });
+      inSegment.add(path);
+      return Response.json({ id: 'c1' });
+    }
+    if (init.method === 'PATCH') return ++topicWrites === 1 ? Response.json({}, { status: 500 }) : Response.json({ id: 'c1' });
+    return Response.json({}, { status: 400 });
+  };
+  const { nl, tracked } = setup({ sender: resendSender({ apiKey: 'k', segmentId: 'seg_1', topicId: 'top_1', fetch }) });
+  const tok = await token('confirm', { e: 'a@example.com' });
+  assert.equal((await nl.confirm(at('/c', tok, 'POST'))).status, 502);
+  assert.equal(tracked.length, 0);
+  assert.equal((await nl.confirm(at('/c', tok, 'POST'))).status, 200);
+  assert.equal(topicWrites, 2);
+  assert.equal(tracked.length, 1);
 });
 
 test('confirm reports a sender failure', async (t) => {

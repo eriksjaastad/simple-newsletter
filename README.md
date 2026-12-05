@@ -86,7 +86,9 @@ transactional mails a day; confirm mails count toward the 100.
          body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttlSeconds, 'NX']]),
        });
        if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
-       return (await res.json())[0].result;
+       const [incr, expire] = await res.json(); // each { result } or { error }
+       if (incr?.error || expire?.error) throw new Error(`Upstash: ${incr?.error ?? expire?.error}`);
+       return incr.result; // the package refuses anything but a count of 1 or more
      },
    };
 
@@ -103,7 +105,7 @@ transactional mails a day; confirm mails count toward the 100.
    });
    const handlers = { subscribe: nl.subscribe, confirm: nl.confirm, unsubscribe: nl.unsubscribe };
    const route = (request) => {
-     const action = new URL(request.url).pathname.split('/').pop();
+     const action = new URL(request.url).pathname.replace(/\/+$/, '').split('/').pop();
      return (handlers[action] ?? (() => new Response('Not found', { status: 404 })))(request);
    };
 
@@ -125,12 +127,19 @@ transactional mails a day; confirm mails count toward the 100.
      <p data-newsletter-status></p>
    </form>
    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+   <script type="importmap">
+     { "imports": { "site-newsletter": "/vendor/site-newsletter/browser.js",
+                    "site-tracking": "/vendor/site-tracking/browser.js" } }
+   </script>
    <script type="module">
      import { signupForm } from 'site-newsletter';
      import { visitorIds } from 'site-tracking';
      signupForm(document.querySelector('form[action="/api/newsletter/subscribe"]'), { ids: visitorIds });
    </script>
    ```
+   A site with a bundler can drop the import map. A static site with no build copies
+   the browser files into its static folder at deploy (`site-newsletter/src/browser.js`
+   alone; site-tracking's `src/browser.js` with its `src/events.js`) under `/vendor/`.
 5. Add to the privacy page: *"If you sign up for the newsletter, we keep your email
    address to send it, through Resend, and Cloudflare Turnstile checks the sign-up form
    for bots. Every newsletter has a link to unsubscribe, which takes you off the list."*
@@ -153,7 +162,19 @@ The first is a dry run that checks the input and sends nothing.
 newsletter-count SITE_A_RESEND_KEY SITE_B_RESEND_KEY
 ```
 
-Names environment variables holding each site's key (default `RESEND_API_KEY`). A contact
+For the daily job, export each site's key from its Doppler project into a named
+variable and run the command, e.g. once a day:
+
+```
+SITE_A_RESEND_KEY=$(doppler secrets get RESEND_API_KEY -p site-a -c prd --plain) \
+SITE_B_RESEND_KEY=$(doppler secrets get RESEND_API_KEY -p site-b -c prd --plain) \
+npx newsletter-count SITE_A_RESEND_KEY SITE_B_RESEND_KEY
+```
+
+and send its output wherever alerts go when it exits 2 (or 1). Where the job runs is a
+portfolio choice, not part of this package.
+
+It names environment variables holding each site's key (default `RESEND_API_KEY`). A contact
 behind two keys of one account counts once, and unconfirmed contacts count, as they do
 on Resend's plan. It prints the total, and at 800 or more an
 `ALERT:` line with exit code 2, for a daily job; a failed count exits 1.

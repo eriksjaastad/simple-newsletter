@@ -3,7 +3,7 @@
 // environment (Doppler at runtime), never from files.
 
 import { signToken, verifyToken, checkSecret } from './tokens.js';
-import { spend, DEFAULT_LIMITS } from './budget.js';
+import { spend, count, DEFAULT_LIMITS } from './budget.js';
 import { senderFromEnv } from './senders.js';
 
 export { signToken, verifyToken } from './tokens.js';
@@ -193,7 +193,7 @@ export function newsletter(opts) {
 
   async function firstConfirm(token) {
     try {
-      return (await store.incr(`newsletter:confirmed:${await sha256Hex(token)}`, CONFIRM_TTL)) === 1;
+      return (await count(store, `newsletter:confirmed:${await sha256Hex(token)}`, CONFIRM_TTL)) === 1;
     } catch (err) {
       console.warn('site-newsletter: send budget store failed, sign_up skipped', err.message);
       return false;

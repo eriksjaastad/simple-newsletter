@@ -73,6 +73,8 @@ export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fe
     // Resend makes each recipient's unsubscribe link from its placeholder and runs the
     // unsubscribe page itself, so `personalize` (for per-recipient senders) is not used.
     // The topic makes that page opt the reader out of this site only.
+    /** Throw now if a broadcast could not be sent, so a dry run finds missing settings. */
+    checkBroadcast() { need(segmentId, 'NEWSLETTER_SEGMENT_ID'); needTopic(); },
     async sendBroadcast({ from, subject, html, text, name }) {
       const fill = (s) => s?.replaceAll(UNSUBSCRIBE_PLACEHOLDER, '{{{RESEND_UNSUBSCRIBE_URL}}}');
       const body = { segment_id: need(segmentId, 'NEWSLETTER_SEGMENT_ID'), topic_id: needTopic(), from, subject,
@@ -127,6 +129,7 @@ export function fakeSender() {
     },
     async removeContact(email) { contacts.delete(email); },
     async sendMail(mail) { return send(mail); },
+    checkBroadcast() {},
     async sendBroadcast({ from, subject, html, text, personalize }) {
       if (!personalize) throw new TypeError('site-newsletter: a per-recipient broadcast needs personalize');
       let count = 0;

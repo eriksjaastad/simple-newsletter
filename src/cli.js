@@ -54,14 +54,16 @@ export async function sendMain(argv, env, { out = console.log, err = console.err
       }
     }
     const mailer = sender ?? senderFromEnv(env);
+    mailer.checkBroadcast();
+    // Resend makes its own unsubscribe links; any other sender mails each reader and
+    // needs ours, so its settings are checked before a dry run says all is well.
+    const personalize = mailer.name === 'resend' ? undefined
+      : personalizer({ siteUrl: env.NEWSLETTER_SITE_URL, secret: env.NEWSLETTER_SECRET });
     const summary = `"${subject}" from ${from} through ${mailer.name}`;
     if (!values.send) {
       out(`Dry run: would send ${summary} (${html.length} characters of HTML${text ? ', with text' : ''}). Nothing sent; add --send to send.`);
       return 0;
     }
-    // Built on first use: Resend makes its own links and never calls it.
-    let links;
-    const personalize = (email) => (links ??= personalizer({ siteUrl: env.NEWSLETTER_SITE_URL, secret: env.NEWSLETTER_SECRET }))(email);
     const { id, count } = await mailer.sendBroadcast({ from, subject, html, text, name: values.name, personalize });
     out(`Sent ${summary}: ${id}${count === undefined ? '' : ` to ${count} readers`}`);
     return 0;
