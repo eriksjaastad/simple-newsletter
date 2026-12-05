@@ -15,8 +15,10 @@ Zero runtime dependencies; runs in Node 18.17+ and web-standard runtimes.
 ## Install
 
 ```
-npm install ../site-newsletter
+npm install github:eriksjaastad/site-newsletter
 ```
+
+The repository is private, so the machine or build that installs it needs GitHub access.
 
 ## How it works
 
@@ -75,9 +77,9 @@ transactional mails a day; confirm mails count toward the 100.
 
    const env = process.env;
 
-   // The send budget's shared store, here Upstash Redis over its REST API
-   // (UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in Doppler). A site with
-   // Postgres can keep a counter row per key instead.
+   // The send budget's shared store: the one Upstash Redis free-tier database all
+   // newsletter sites share (UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in
+   // Doppler). The package puts the site's host in front of every key.
    const store = {
      async incr(key, ttlSeconds) {
        const res = await fetch(`${env.UPSTASH_REDIS_REST_URL}/pipeline`, {
@@ -159,22 +161,14 @@ The first is a dry run that checks the input and sends nothing.
 ## Contact count
 
 ```
-newsletter-count SITE_A_RESEND_KEY SITE_B_RESEND_KEY
+newsletter-count
 ```
 
-For the daily job, export each site's key from its Doppler project into a named
-variable and run the command, e.g. once a day:
+Contacts belong to the whole Resend account, so one account-wide key counts every site.
+The daily run will live in project-tracker's morning digest (carded there, not built yet),
+not in this package or any site. Until it is, nothing checks the count.
 
-```
-SITE_A_RESEND_KEY=$(doppler secrets get RESEND_API_KEY -p site-a -c prd --plain) \
-SITE_B_RESEND_KEY=$(doppler secrets get RESEND_API_KEY -p site-b -c prd --plain) \
-npx newsletter-count SITE_A_RESEND_KEY SITE_B_RESEND_KEY
-```
-
-and send its output wherever alerts go when it exits 2 (or 1). Where the job runs is a
-portfolio choice, not part of this package.
-
-It names environment variables holding each site's key (default `RESEND_API_KEY`). A contact
+It reads the key from `RESEND_API_KEY` (or the variables named on the command line). A contact
 behind two keys of one account counts once, and unconfirmed contacts count, as they do
 on Resend's plan. It prints the total, and at 800 or more an
 `ALERT:` line with exit code 2, for a daily job; a failed count exits 1.
