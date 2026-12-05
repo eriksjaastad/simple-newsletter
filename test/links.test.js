@@ -60,7 +60,7 @@ test('confirm still subscribes when analytics fails or site-tracking is absent',
   const tok = await token('confirm', { e: 'a@example.com' });
   assert.equal((await failing.nl.confirm(at('/c', tok, 'POST'))).status, 200);
   assert.equal(failing.sender.contacts.get('a@example.com'), 'subscribed');
-  // Not installed here, so the lazy import fails and sign_up is skipped quietly.
+  // Left out: no module is imported by name, and sign_up is skipped quietly.
   const absent = setup({ tracking: undefined });
   assert.equal((await absent.nl.confirm(at('/c', tok, 'POST'))).status, 200);
   assert.equal(absent.sender.contacts.get('a@example.com'), 'subscribed');
@@ -163,4 +163,18 @@ test('names and addresses are escaped in pages', async () => {
   const { nl } = setup({ siteName: 'A<b>' });
   const res = await nl.unsubscribe(at('/u', await token('unsubscribe', { e: 'a@example.com' })));
   assert.match(await res.text(), /A&#60;b&#62;/);
+});
+
+test('with tracking left out, an installed site-tracking package is never loaded', async (t) => {
+  const { mkdir, writeFile, rm } = await import('node:fs/promises');
+  const pkg = new URL('../node_modules/site-tracking/', import.meta.url);
+  await mkdir(pkg, { recursive: true });
+  t.after(() => rm(pkg, { recursive: true, force: true }));
+  await writeFile(new URL('package.json', pkg), JSON.stringify({ name: 'site-tracking', type: 'module', exports: { './server': './server.js' } }));
+  await writeFile(new URL('server.js', pkg), 'globalThis.__siteTrackingLoaded = true;\nexport async function trackServer() { globalThis.__siteTrackingCalled = true; return "sent"; }\n');
+  const { nl } = setup({ tracking: undefined });
+  const tok = await token('confirm', { e: 'b@example.com', c: 'cid' });
+  assert.equal((await nl.confirm(at('/c', tok, 'POST'))).status, 200);
+  assert.equal(globalThis.__siteTrackingLoaded, undefined);
+  assert.equal(globalThis.__siteTrackingCalled, undefined);
 });
