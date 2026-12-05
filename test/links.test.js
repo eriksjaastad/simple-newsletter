@@ -164,3 +164,10 @@ test('names and addresses are escaped in pages', async () => {
   const res = await nl.unsubscribe(at('/u', await token('unsubscribe', { e: 'a@example.com' })));
   assert.match(await res.text(), /A&#60;b&#62;/);
 });
+
+test('the server never imports an analytics module by name', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/server.js', import.meta.url), 'utf8');
+  const dynamic = [...src.matchAll(/import\(\s*(['"`])([^'"`]+)\1\s*\)/g)].map((m) => m[2]);
+  assert.deepEqual(dynamic.filter((name) => !name.startsWith('node:')), []);
+});
