@@ -43,7 +43,7 @@ edge runtimes); a classic Node HTTP server needs a small adapter to `Request`.
 ## Install
 
 ```sh
-npm install github:eriksjaastad/site-newsletter
+npm install github:eriksjaastad/site-newsletter#v0.1.0
 ```
 
 The package has two entry points:
