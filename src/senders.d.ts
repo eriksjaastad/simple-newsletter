@@ -18,8 +18,8 @@ export interface Broadcast {
 export interface Sender {
   name: string;
   addContact(email: string): Promise<void>;
-  /** suppressed: the reader unsubscribed from all mail, so nothing changed. added: newly on the list. */
-  confirmContact(email: string): Promise<{ suppressed: boolean; added: boolean }>;
+  /** Idempotent. suppressed: the reader unsubscribed from all mail, so nothing changed. */
+  confirmContact(email: string): Promise<{ suppressed: boolean }>;
   removeContact(email: string): Promise<void>;
   sendMail(mail: Mail): Promise<{ id: string }>;
   sendBroadcast(broadcast: Broadcast): Promise<{ id: string; count?: number }>;

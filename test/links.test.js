@@ -66,26 +66,27 @@ test('confirm still subscribes when analytics fails or site-tracking is absent',
   assert.equal(absent.sender.contacts.get('a@example.com'), 'subscribed');
 });
 
-test('repeat and racing confirms send sign_up once, and a retry after a failure still counts', async (t) => {
+test('one token sends sign_up once; a fresh sign-up and a retry after a partial failure each count', async (t) => {
   quiet(t);
   const store = memoryStore();
   const a = setup({ store });
   const b = setup({ store, sender: a.sender });
   const tracked = () => a.tracked.length + b.tracked.length;
   const t1 = await token('confirm', { e: 'a@example.com' });
-  const t2 = await token('confirm', { e: 'a@example.com', c: 'other' });
-  // Two instances racing: the fake sender reports added to both, the store lets one through.
   await Promise.all([a.nl.confirm(at('/c', t1, 'POST')), b.nl.confirm(at('/c', t1, 'POST'))]);
-  assert.equal(tracked(), 1);
   await a.nl.confirm(at('/c', t1, 'POST'));
-  await b.nl.confirm(at('/c', t2, 'POST')); // a fresh token for a reader already on the list
-  assert.equal(tracked(), 1);
-  // A sender failure sends nothing; the retry then subscribes and counts once.
+  assert.equal(tracked(), 1, 'racing and repeated posts of one token');
+  await a.nl.unsubscribe(at('/u', await token('unsubscribe', { e: 'a@example.com' }), 'POST'));
+  await b.nl.confirm(at('/c', await token('confirm', { e: 'a@example.com', c: 'again' }), 'POST'));
+  assert.equal(tracked(), 2, 'a fresh sign-up after unsubscribing');
+  assert.equal(a.sender.contacts.get('a@example.com'), 'subscribed');
+  // The list write half-done, then failing: nothing counted until the retry succeeds.
   const c = setup();
   const confirmContact = c.sender.confirmContact;
-  c.sender.confirmContact = async () => { throw new Error('down'); };
+  c.sender.confirmContact = async (email) => { c.sender.contacts.set(email, 'subscribed'); throw new Error('topic update failed'); };
   const t3 = await token('confirm', { e: 'z@example.com' });
   assert.equal((await c.nl.confirm(at('/c', t3, 'POST'))).status, 502);
+  assert.equal(c.tracked.length, 0);
   c.sender.confirmContact = confirmContact;
   assert.equal((await c.nl.confirm(at('/c', t3, 'POST'))).status, 200);
   assert.equal(c.tracked.length, 1);

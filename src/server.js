@@ -191,9 +191,9 @@ export function newsletter(opts) {
     }
   }
 
-  async function firstSignUp(email) {
+  async function firstConfirm(token) {
     try {
-      return (await store.incr(`newsletter:signup:${await sha256Hex(email)}`, CONFIRM_TTL)) === 1;
+      return (await store.incr(`newsletter:confirmed:${await sha256Hex(token)}`, CONFIRM_TTL)) === 1;
     } catch (err) {
       console.warn('site-newsletter: send budget store failed, sign_up skipped', err.message);
       return false;
@@ -219,9 +219,11 @@ export function newsletter(opts) {
     if (result.suppressed) {
       return page('Not subscribed', p('This address asked earlier to get no newsletters from us, so it was not subscribed.'));
     }
-    // One sign_up per new subscription: the sender says whether the reader just joined,
-    // and the shared store settles two confirms racing on separate instances.
-    if (result.added && (await firstSignUp(data.e))) await signUp(data);
+    // One sign_up per sign-up: each form submission mails its own token, so the token
+    // counts once. A double click, a resubmit or two instances racing on one token send
+    // one event; a retry after a failure still sends it, since the count is taken after
+    // the subscription succeeded.
+    if (await firstConfirm(token)) await signUp(data);
     return page('You are subscribed', p(`Thanks! The ${siteName} newsletter will come to ${data.e}.`));
   }
 

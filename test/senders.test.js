@@ -14,40 +14,27 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const resend = (fetch, extra = {}) => resendSender({ apiKey: 're_test', segmentId: 'seg_1', topicId: 'top_1', fetch, ...extra });
 
 test('Resend contact calls use the contacts, segment and topic endpoints', async () => {
-  const replies = { 2: { id: 'c1', unsubscribed: false }, 3: { object: 'list', has_more: false, data: [{ id: 'seg_other' }] } };
-  const { fetch, calls } = fakeFetch((url, n) => json(replies[n] ?? { id: 'x' }));
+  const { fetch, calls } = fakeFetch((url, n) => json(n === 2 ? { id: 'c1', unsubscribed: false } : { id: 'x' }));
   const s = resend(fetch);
   await s.addContact('a+b@example.com');
-  assert.deepEqual(await s.confirmContact('a+b@example.com'), { suppressed: false, added: true });
+  assert.deepEqual(await s.confirmContact('a+b@example.com'), { suppressed: false });
   await s.removeContact('a+b@example.com');
   const c = `${RESEND_API}/contacts/a%2Bb%40example.com`;
   assert.deepEqual(calls.map((x) => [x.method, x.url]), [
     ['POST', `${RESEND_API}/contacts`],
     ['GET', c],
-    ['GET', `${c}/segments?limit=100`],
     ['POST', `${c}/segments/seg_1`],
     ['PATCH', `${c}/topics`],
     ['DELETE', `${c}/segments/seg_1`],
   ]);
   assert.deepEqual(calls[0].body, { email: 'a+b@example.com' });
-  assert.equal(calls[3].body, undefined);
-  assert.deepEqual(calls[4].body, [{ id: 'top_1', subscription: 'opt_in' }]);
-});
-
-test('Resend confirm of a reader already on the list re-opts in the topic and reports not added', async () => {
-  const replies = { 1: { id: 'c1', unsubscribed: false }, 2: { object: 'list', has_more: true, data: [{ id: 'seg_a' }] },
-    3: { object: 'list', has_more: false, data: [{ id: 'seg_1' }] } };
-  const { fetch, calls } = fakeFetch((url, n) => json(replies[n] ?? { id: 'x' }));
-  assert.deepEqual(await resend(fetch).confirmContact('a@example.com'), { suppressed: false, added: false });
-  assert.deepEqual(calls.map((x) => x.method), ['GET', 'GET', 'GET', 'PATCH']);
-  assert.match(calls[2].url, /segments\?limit=100&after=seg_a$/);
-  assert.equal(calls[0].headers.authorization, 'Bearer re_test');
-  assert.ok(calls[0].signal instanceof AbortSignal);
+  assert.equal(calls[2].body, undefined);
+  assert.deepEqual(calls[3].body, [{ id: 'top_1', subscription: 'opt_in' }]);
 });
 
 test('Resend leaves a contact who unsubscribed from all mail alone and says so', async () => {
   const { fetch, calls } = fakeFetch(() => json({ id: 'c1', unsubscribed: true }));
-  assert.deepEqual(await resend(fetch).confirmContact('a@example.com'), { suppressed: true, added: false });
+  assert.deepEqual(await resend(fetch).confirmContact('a@example.com'), { suppressed: true });
   assert.equal(calls.length, 1);
 });
 
@@ -129,10 +116,9 @@ test('fake sender keeps contacts and sends a broadcast per confirmed reader', as
   const s = fakeSender();
   await s.addContact('a@example.com');
   await s.addContact('b@example.com');
-  assert.deepEqual(await s.confirmContact('b@example.com'), { suppressed: false, added: true });
-  assert.deepEqual(await s.confirmContact('b@example.com'), { suppressed: false, added: false });
+  assert.deepEqual(await s.confirmContact('b@example.com'), { suppressed: false });
   s.suppressed.add('c@example.com');
-  assert.deepEqual(await s.confirmContact('c@example.com'), { suppressed: true, added: false });
+  assert.deepEqual(await s.confirmContact('c@example.com'), { suppressed: true });
   await s.addContact('d@example.com');
   await s.confirmContact('d@example.com');
   s.suppressed.add('d@example.com'); // stopped all mail after confirming
