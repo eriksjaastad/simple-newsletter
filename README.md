@@ -135,11 +135,21 @@ secret.
    wrong), `503 unavailable` (Turnstile or the Redis store failed; the log says which),
    `502 unavailable` (Resend refused; the log has Resend's status).
 
-9. **Optional: analytics keys**, only if your human wants the `sign_up` event. Install
-   [simple-ab-testing](https://github.com/eriksjaastad/simple-ab-testing), pass its
-   server module as `tracking` and its options as `analytics` (see
-   [Analytics](#analytics-optional)); your human adds the PostHog or GA4 keys to the
-   environment.
+9. **Optional: analytics**, only if your human wants the `sign_up` event. It needs both
+   halves, or the event is silently skipped:
+   - **Browser:** the page must load GA4 and/or PostHog, and the form must send the
+     visitor's ids. Install [simple-ab-testing](https://github.com/eriksjaastad/simple-ab-testing)
+     and change the form's script to
+     `signupForm(form, { ids: () => visitorIds() })`, with `visitorIds` imported from
+     `@eriksjaastad/simple-ab-testing` (pass `visitorIds({ posthog })` if PostHog comes
+     from its npm package rather than `window.posthog`).
+   - **Server:** pass its server module as `tracking` and its options as `analytics` (see
+     [Analytics](#analytics-optional)); your human adds the PostHog or GA4 keys to the
+     environment.
+
+   Check: a test sign-up confirmed through the real form shows a `sign_up` event in
+   PostHog or GA4. A sign-up without ids (for example with an ad blocker) still confirms;
+   only the event is skipped.
 
 When all of that passes, the site is ready. The first real issue goes out with
 `newsletter-send ... --send`; see [Known limits](#known-limits) for the one thing to check
