@@ -1,9 +1,42 @@
-# site-newsletter
+# easy-newsletter
 
-Newsletter sign-up for a website: a form, double opt-in, one-click unsubscribe and a command
-to send each issue, in plain web-standard JavaScript with no runtime dependencies.
+A newsletter for your website: a sign-up form, double opt-in, one-click unsubscribe and a
+command to send each issue. It's plain web-standard JavaScript with no runtime
+dependencies, and it's written so that you, or the AI agent helping you, can set it up in
+an afternoon.
 
-What it gives a site:
+## Before you start: what you need
+
+Have these ready first, so you don't hit a wall halfway through. All of them have a free
+tier at the time of writing.
+
+- **A domain** you control (you'll add DNS records to it), with the site served over
+  `https`.
+- **Vercel** to host the site's server route. The handlers also run on other hosts with
+  the Fetch API and Web Crypto, but this guide uses Vercel.
+- **Node.js 18.17 or later** (`engines` in `package.json`).
+- **A Resend account** ([resend.com](https://resend.com)) with:
+  - your domain added and verified (Resend shows the DNS records to add),
+  - a **full-access** API key (a sending-only key can send mail but cannot manage
+    contacts or broadcasts),
+  - a **segment** and a **topic** for the site's list (set the topic's default
+    subscription to opt in).
+- **A Cloudflare Turnstile widget** for your domain (a free Cloudflare account; your site
+  does not have to be on Cloudflare). It gives you a site key for the page and a secret
+  key for the server.
+- **A Redis store** for the send budget's counters. The easy way is **Upstash through the
+  Vercel Marketplace**: in your Vercel project, open the Storage tab (or Marketplace →
+  Upstash), create an Upstash Redis database and connect it to the project. Vercel can
+  manage the Upstash account for you, so there is no separate sign-up, and the
+  connection variables land in your project. Vercel's Redis integrations name them
+  `KV_REST_API_URL` and `KV_REST_API_TOKEN` (kept from the retired Vercel KV); confirm
+  the names in your project's Settings → Environment Variables. Redeploy before they
+  apply, and `vercel env pull` brings them to your machine. (Sources:
+  [Vercel Redis](https://vercel.com/docs/redis),
+  [Vercel Marketplace storage](https://vercel.com/docs/marketplace-storage),
+  [Upstash's Vercel guide](https://upstash.com/docs/redis/howto/vercelintegration).)
+
+## What you get
 
 - **A sign-up form helper** for the browser (`signupForm`) that posts the address with
   `fetch` and reports the result in an accessible live region.
@@ -19,7 +52,8 @@ What it gives a site:
   you pass `--send`.
 - **A contact-count alert** (`newsletter-count`) for a daily scheduled job.
 - **An optional `sign_up` analytics event** on confirmation, through a `trackServer`
-  function such as the one in the companion site-tracking package.
+  function such as the one in the companion
+  [easy-tracking](https://github.com/eriksjaastad/easy-tracking) package.
 - **Resend behind a swappable sender interface**, so another mail service is a new sender
   object, not a rewrite of your routes.
 
@@ -27,29 +61,87 @@ The server handlers take a standard `Request` and return a `Response`. They are 
 for Vercel functions and other runtimes with the Fetch API and Web Crypto (Node 18.17+,
 edge runtimes); a classic Node HTTP server needs a small adapter to `Request`.
 
-## Requirements
+## For AI agents
 
-- **Node.js 18.17 or later** (`engines` in `package.json`).
-- **A Resend account** with:
-  - a verified sending domain,
-  - a **full-access** API key (a sending-only key can send mail but cannot manage
-    contacts or broadcasts),
-  - a **segment** and a **topic** for the site's list (topic default subscription: opt in).
-- **A Cloudflare Turnstile widget** for your domain (site key for the page, secret key for
-  the server).
-- **A shared counter store** for the send budget, such as Upstash Redis or a database
-  table. An in-memory store is included for tests and single-process servers only.
+Hello, agent. Your human has probably said something like "set this up, what do you need
+from me?" Here is the split. You do the code; your human does the sign-ups and handles
+the keys. Work through it in this order and run each check before moving on.
+
+**Secrets never go in code, in the repository or in this chat.** They go in the
+environment: the Vercel project's Settings → Environment Variables, `vercel env add NAME`
+run in your human's own terminal, or a secrets manager such as Doppler. Ask your human to
+put them there, not to paste them to you. Ids, the site URL and the site key are not
+secret.
+
+### What you do
+
+1. **Install** the package (see [Install](#install)).
+   Check: `node -e "import('@eriksjaastad/easy-newsletter/server').then((m) => console.log(typeof m.newsletterFromEnv))"`
+   prints `function`.
+2. **Write the Vercel function** from [Quick start step 1](#1-the-server-route-a-vercel-function),
+   and set the non-secret variables: `NEWSLETTER_SITE_URL`, `NEWSLETTER_SITE_NAME`,
+   `NEWSLETTER_FROM` (an address on the verified domain), `NEWSLETTER_SEGMENT_ID` and
+   `NEWSLETTER_TOPIC_ID` (see [Configuration](#configuration)).
+3. **Add the form** from [Quick start step 2](#2-the-form) with your human's Turnstile
+   site key.
+4. **Add the privacy line** from [Quick start step 3](#3-the-privacy-page) to the site's
+   privacy page.
+5. **Run the site's own build and tests.** (This package's tests live in its repository,
+   not in `node_modules`; run `npm test` there if you change the package itself.)
+
+### What you ask your human for, in order
+
+1. **A Resend account, and the domain verified** by adding the DNS records Resend shows.
+   Check: the domain shows as verified in Resend's dashboard.
+2. **A full-access Resend API key**, added to the environment as `RESEND_API_KEY`.
+   Check: `npx newsletter-count`, run with the key in the environment (see
+   [Running the commands](#running-the-commands-with-your-secrets)), prints
+   `contacts: N across 1 key (alert at 800)` and exits 0. A sending-only key fails here.
+3. **A segment and a topic** in Resend (topic default subscription: opt in), and their
+   ids, which you set as `NEWSLETTER_SEGMENT_ID` and `NEWSLETTER_TOPIC_ID`.
+   Check: write a small `test.html` containing `{{unsubscribe_url}}`, then run
+   `npx newsletter-send --subject "Test" --html test.html` with the variables in the
+   environment. It prints `Dry run: would send ...` and exits 0. A dry run makes no
+   network call, so it proves the settings are present, not that the ids are right; the
+   test sign-up below proves that.
+4. **A Cloudflare Turnstile widget** for the domain: the site key (for the form) and the
+   secret key, added to the environment as `TURNSTILE_SECRET_KEY`.
+5. **Upstash Redis from the Vercel Marketplace**, connected to the project (see
+   [Before you start](#before-you-start-what-you-need)).
+   Check: `KV_REST_API_URL` and `KV_REST_API_TOKEN` appear in the project's environment
+   variables.
+6. **A signing secret** of at least 32 characters, added as `NEWSLETTER_SECRET`. Your
+   human can make one with `openssl rand -base64 32` and paste it straight into Vercel.
+7. **A redeploy**, so the new variables apply.
+   Check: `curl -i https://YOUR-SITE/api/newsletter/subscribe` returns `405` with
+   `{"error":"method"}`. A `500` means the function failed at startup, usually a missing
+   or too-short variable; the Vercel function log has a line containing `easy-newsletter:`
+   that names it.
+   Check: `curl -i -X POST -H 'content-type: application/json' -d '{"email":"not-an-address"}' https://YOUR-SITE/api/newsletter/subscribe`
+   returns `400` with `{"error":"bad_email"}`.
+8. **A test sign-up** with your human's own address, through the real form.
+   Check: the form says "Almost done: check your inbox and click the link to confirm.",
+   a confirm mail arrives, its link opens a page with a "Yes, subscribe me" button, and
+   pressing it shows "You are subscribed". The contact is now in the segment in Resend.
+   If the form reports a problem instead, the reply tells you where to look:
+   `403 turnstile` (site key and secret key don't match, or the widget's hostname is
+   wrong), `503 unavailable` (Turnstile or the Redis store failed; the log says which),
+   `502 unavailable` (Resend refused; the log has Resend's status).
+
+When all of that passes, the site is ready. The first real issue goes out with
+`newsletter-send ... --send`; see [Known limits](#known-limits) for the one thing to check
+in it.
 
 ## Install
 
 ```sh
-npm install github:eriksjaastad/site-newsletter#v0.1.0
+npm install github:eriksjaastad/easy-newsletter#v0.2.0
 ```
 
 The package has two entry points:
 
-- `site-newsletter` (browser): `signupForm`, `MESSAGES`
-- `site-newsletter/server`: `newsletterFromEnv`, `newsletter`, `personalizer`,
+- `@eriksjaastad/easy-newsletter` (browser): `signupForm`, `MESSAGES`
+- `@eriksjaastad/easy-newsletter/server`: `newsletterFromEnv`, `newsletter`, `personalizer`,
   `memoryStore`, `resendSender`, `fakeSender`, `senderFromEnv`, `signToken`,
   `verifyToken`, `normalizeEmail`, `escapeHtml` and constants
 
@@ -61,18 +153,19 @@ TypeScript declarations ship in `src/*.d.ts`.
 
 ```js
 // api/newsletter/[action].js
-import { newsletterFromEnv } from 'site-newsletter/server';
+import { newsletterFromEnv } from '@eriksjaastad/easy-newsletter/server';
 
 const env = process.env;
 
 // The send budget's counter store: one method, incr(key, ttlSeconds), returning the
-// count after adding one. This one uses Upstash Redis over its REST API. The package
-// puts the site's host in front of every key, so several sites can share one database.
+// count after adding one. This one uses Upstash Redis over its REST API, with the
+// variables the Vercel Marketplace integration adds. The package puts the site's host
+// in front of every key, so several sites can share one database.
 const store = {
   async incr(key, ttlSeconds) {
-    const res = await fetch(`${env.UPSTASH_REDIS_REST_URL}/pipeline`, {
+    const res = await fetch(`${env.KV_REST_API_URL}/pipeline`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${env.UPSTASH_REDIS_REST_TOKEN}` },
+      headers: { authorization: `Bearer ${env.KV_REST_API_TOKEN}` },
       body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttlSeconds, 'NX']]),
     });
     if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
@@ -97,8 +190,10 @@ export const GET = route;
 export const POST = route;
 ```
 
-`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are read by this example, not by
-the package. Any store with the same `incr` contract works.
+`KV_REST_API_URL` and `KV_REST_API_TOKEN` are read by this example, not by the package.
+A standalone Upstash database (made on upstash.com, not through Vercel) calls them
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; use whichever names your project
+has. Any store with the same `incr` contract works.
 
 ### 2. The form
 
@@ -112,14 +207,14 @@ the package. Any store with the same `incr` contract works.
 </form>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <script type="module">
-  import { signupForm } from 'site-newsletter';
+  import { signupForm } from '@eriksjaastad/easy-newsletter';
   signupForm(document.querySelector('form[action="/api/newsletter/subscribe"]'));
 </script>
 ```
 
 With a bundler the bare import works as written. A static site with no build step can
-copy `node_modules/site-newsletter/src/browser.js` (it has no imports) into its public
-folder and import it by path, or map the name with an import map.
+copy `node_modules/@eriksjaastad/easy-newsletter/src/browser.js` (it has no imports) into
+its public folder and import it by path, or map the name with an import map.
 
 `signupForm(form, options)` options: `endpoint` (defaults to the form's `action`),
 `messages` (override any of `ok`, `bad_email`, `turnstile`, `busy`, `error`), `ids`
@@ -139,8 +234,9 @@ Turnstile checks the sign-up form for bots. Every newsletter has a link to unsub
 
 ## Configuration
 
-Secrets come from the environment. A secrets manager such as Doppler is recommended
-(`doppler run -- ...`), not required; nothing is read from files.
+Secrets come from the environment: the host's environment variables or a secrets manager
+such as Doppler (`doppler run -- ...`). Nothing is read from files, and no secret belongs
+in code.
 
 | Variable | Required | Read by | Meaning |
 | --- | --- | --- | --- |
@@ -153,6 +249,9 @@ Secrets come from the environment. A secrets manager such as Doppler is recommen
 | `NEWSLETTER_SEGMENT_ID` | yes, with Resend | server, `newsletter-send` | The Resend segment that is the site's list. Needed to confirm, unsubscribe and broadcast. |
 | `NEWSLETTER_TOPIC_ID` | yes, with Resend | server, `newsletter-send` | The Resend topic for the site's newsletter. Needed to confirm and broadcast. |
 | `NEWSLETTER_SENDER` | no | server, `newsletter-send` | `resend` (default) or `fake` (in-memory, for tests and local runs). |
+
+The store's variables (`KV_REST_API_URL`, `KV_REST_API_TOKEN` in the example) are read by
+your route, not by the package.
 
 `newsletter-count` reads `RESEND_API_KEY` by default, or the environment variables you
 name on its command line. `newsletter-send` also reads `NEWSLETTER_SITE_URL` and
@@ -206,8 +305,8 @@ When a confirmation succeeds for the first time, the server calls
 `clientId` and `distinctId` are whatever the form's `ids` option returned at sign-up; they
 travel inside the signed confirm token. `analytics` is passed through unchanged.
 
-- Pass `tracking` as any object with a `trackServer` function (site-tracking's
-  `site-tracking/server` module has this shape).
+- Pass `tracking` as any object with a `trackServer` function (easy-tracking's
+  `@eriksjaastad/easy-tracking/server` module has this shape).
 - Leave `tracking` out, or pass `null`, and no event is sent. The package never imports
   an analytics module by name on its own.
 
@@ -244,6 +343,14 @@ through a custom sender, call its `sendBroadcast` from your own script.
 ## Command-line tools
 
 Both read their keys from the environment, never from flags, and print `--help`.
+
+### Running the commands with your secrets
+
+The commands do not read `.env` files, so put the variables in the environment when you
+run them. With a secrets manager: `doppler run -- npx newsletter-count`. With the file
+`vercel env pull` wrote (Node 20.6 or later):
+`node --env-file=.env.local node_modules/@eriksjaastad/easy-newsletter/bin/newsletter-count.js`
+(use the file name `vercel env pull` reported).
 
 ### `newsletter-send`
 
@@ -334,11 +441,14 @@ npm test
 
 Tests use `node:test` and never touch the network: `fetch` and the sender are injected.
 
-## Contributing
+## Tell us what you think
 
-Issues and pull requests are welcome. Please keep the package free of runtime
-dependencies, add a test for any change in behavior, and run `npm test` before opening a
-pull request.
+Did it work for you? Did your agent get stuck somewhere? Please
+[open an issue](https://github.com/eriksjaastad/easy-newsletter/issues) and tell us,
+whether you like it or not. Both kinds help.
+
+Pull requests are welcome too. Please keep the package free of runtime dependencies, add
+a test for any change in behavior, and run `npm test` before opening one.
 
 ## License
 

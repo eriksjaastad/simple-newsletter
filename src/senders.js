@@ -23,9 +23,9 @@ const MAX_PAGES = 1000; // 100,000 contacts: far past any plan this package serv
  *   timeoutMs?: number }} opts
  */
 export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fetch, timeoutMs = TIMEOUT_MS }) {
-  if (!apiKey) throw new TypeError('site-newsletter: RESEND_API_KEY is not set');
+  if (!apiKey) throw new TypeError('easy-newsletter: RESEND_API_KEY is not set');
   const need = (value, name) => {
-    if (!value) throw new TypeError(`site-newsletter: ${name} is not set`);
+    if (!value) throw new TypeError(`easy-newsletter: ${name} is not set`);
     return value;
   };
   const needSegment = () => encodeURIComponent(need(segmentId, 'NEWSLETTER_SEGMENT_ID'));
@@ -41,11 +41,11 @@ export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fe
     // A 2xx body that will not parse throws: a cut-off reply is a failure, not an empty one.
     if (res.ok) return res.status === 204 ? {} : res.json();
     const detail = await res.text().catch(() => '');
-    throw new Error(`site-newsletter: Resend ${method} ${path.split('?')[0]} gave HTTP ${res.status} ${detail.slice(0, 200)}`);
+    throw new Error(`easy-newsletter: Resend ${method} ${path.split('?')[0]} gave HTTP ${res.status} ${detail.slice(0, 200)}`);
   }
   const contact = (email) => `/contacts/${encodeURIComponent(email)}`;
   const idOf = (reply, what) => {
-    if (typeof reply?.id !== 'string' || !reply.id) throw new Error(`site-newsletter: Resend ${what} reply has no id`);
+    if (typeof reply?.id !== 'string' || !reply.id) throw new Error(`easy-newsletter: Resend ${what} reply has no id`);
     return { id: reply.id };
   };
   return {
@@ -57,7 +57,7 @@ export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fe
       const segment = needSegment();
       const topic = needTopic();
       const found = await call('GET', contact(email));
-      if (typeof found?.unsubscribed !== 'boolean') throw new Error('site-newsletter: Resend contact reply has no unsubscribed flag');
+      if (typeof found?.unsubscribed !== 'boolean') throw new Error('easy-newsletter: Resend contact reply has no unsubscribed flag');
       if (found.unsubscribed) return { suppressed: true };
       // 409 would mean already in the segment: a retry or a returning reader.
       await call('POST', `${contact(email)}/segments/${segment}`, undefined, { ok: [409] });
@@ -90,15 +90,15 @@ export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fe
       for (let page = 0; page < MAX_PAGES; page++) {
         const query = new URLSearchParams({ limit: String(PAGE), ...(after && { after }) });
         const { data, has_more } = await call('GET', `/contacts?${query}`);
-        if (!Array.isArray(data) || typeof has_more !== 'boolean') throw new Error('site-newsletter: Resend contact list reply is malformed');
+        if (!Array.isArray(data) || typeof has_more !== 'boolean') throw new Error('easy-newsletter: Resend contact list reply is malformed');
         for (const c of data) {
-          if (typeof c?.id !== 'string') throw new Error('site-newsletter: Resend contact list reply is malformed');
+          if (typeof c?.id !== 'string') throw new Error('easy-newsletter: Resend contact list reply is malformed');
           ids.push(c.id);
         }
         if (!has_more || !data.length) return { count: ids.length, ids };
         after = data[data.length - 1].id;
       }
-      throw new Error(`site-newsletter: more than ${PAGE * MAX_PAGES} contacts; count stopped`);
+      throw new Error(`easy-newsletter: more than ${PAGE * MAX_PAGES} contacts; count stopped`);
     },
   };
 }
@@ -131,7 +131,7 @@ export function fakeSender() {
     async sendMail(mail) { return send(mail); },
     checkBroadcast() {},
     async sendBroadcast({ from, subject, html, text, personalize }) {
-      if (!personalize) throw new TypeError('site-newsletter: a per-recipient broadcast needs personalize');
+      if (!personalize) throw new TypeError('easy-newsletter: a per-recipient broadcast needs personalize');
       let count = 0;
       for (const [to, status] of contacts) {
         if (status !== 'subscribed' || suppressed.has(to)) continue;
@@ -158,5 +158,5 @@ export function senderFromEnv(env = process.env, opts = {}) {
       topicId: env.NEWSLETTER_TOPIC_ID, ...opts });
   }
   if (name === 'fake') return fakeSender();
-  throw new TypeError(`site-newsletter: unknown NEWSLETTER_SENDER ${name}`);
+  throw new TypeError(`easy-newsletter: unknown NEWSLETTER_SENDER ${name}`);
 }

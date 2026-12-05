@@ -4,7 +4,7 @@ export declare const MESSAGES: Readonly<{
 export interface SignupFormOptions {
   /** Defaults to the form's action. */
   endpoint?: string;
-  /** site-tracking's visitorIds, so the server can join sign_up to this visitor. */
+  /** easy-tracking's visitorIds, so the server can join sign_up to this visitor. */
   ids?: () => { clientId?: string; distinctId?: string };
   messages?: Partial<typeof MESSAGES>;
   fetch?: typeof fetch;

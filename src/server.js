@@ -15,7 +15,7 @@ export const CONFIRM_TTL = 2 * 86_400;
 export const UNSUBSCRIBE_TTL = 365 * 86_400; // well past the 30 days US law wants a link to work
 const MAX_BODY = 4096;
 const TIMEOUT_MS = 5000;
-const ID = /^[\w.-]{1,100}$/; // a site-tracking visitor id: GA4 client id or a UUID
+const ID = /^[\w.-]{1,100}$/; // an easy-tracking visitor id: GA4 client id or a UUID
 
 // RFC 5321 caps an address at 254 characters. No spaces, quotes, angle brackets, commas
 // or line breaks, so an address can never add a header or a second recipient.
@@ -62,7 +62,7 @@ const DEFAULT_PATHS = Object.freeze({ confirm: '/api/newsletter/confirm', unsubs
 // Links in mail are built from the configured site URL, never from the request's Host.
 function siteOrigin(siteUrl) {
   const site = new URL(siteUrl ?? '');
-  if (site.protocol !== 'https:' && site.hostname !== 'localhost') throw new TypeError('site-newsletter: NEWSLETTER_SITE_URL must be https');
+  if (site.protocol !== 'https:' && site.hostname !== 'localhost') throw new TypeError('easy-newsletter: NEWSLETTER_SITE_URL must be https');
   return site.origin;
 }
 const linkTo = (origin, path, token) => `${origin}${path}?token=${encodeURIComponent(token)}`;
@@ -92,12 +92,12 @@ export function newsletter(opts) {
     fetch = globalThis.fetch, now = () => Date.now() } = opts;
   const paths = { ...DEFAULT_PATHS, ...opts.paths };
   const origin = siteOrigin(opts.siteUrl);
-  if (!siteName || !from || /[\r\n]/.test(siteName + from)) throw new TypeError('site-newsletter: site name and NEWSLETTER_FROM are required, one line each');
+  if (!siteName || !from || /[\r\n]/.test(siteName + from)) throw new TypeError('easy-newsletter: site name and NEWSLETTER_FROM are required, one line each');
   checkSecret(secret);
-  if (!turnstileSecret) throw new TypeError('site-newsletter: TURNSTILE_SECRET_KEY is not set');
-  if (!sender) throw new TypeError('site-newsletter: no sender');
+  if (!turnstileSecret) throw new TypeError('easy-newsletter: TURNSTILE_SECRET_KEY is not set');
+  if (!sender) throw new TypeError('easy-newsletter: no sender');
   if (typeof opts.store?.incr !== 'function') {
-    throw new TypeError('site-newsletter: pass a send budget store: a shared one in production, memoryStore() only for one process');
+    throw new TypeError('easy-newsletter: pass a send budget store: a shared one in production, memoryStore() only for one process');
   }
   // Several sites may share one store, so every key starts with this site's host.
   const host = new URL(origin).host;
@@ -124,18 +124,18 @@ export function newsletter(opts) {
     try {
       if (!(await turnstileOk(fields['cf-turnstile-response'], ip))) return json({ error: 'turnstile' }, 403);
     } catch (err) {
-      console.error('site-newsletter: Turnstile check failed', err.message);
+      console.error('easy-newsletter: Turnstile check failed', err.message);
       return json({ error: 'unavailable' }, 503);
     }
     let over;
     try {
       over = await spend({ ip, emailKey: await sha256Hex(email) }, { store, limits, now: now() });
     } catch (err) {
-      console.error('site-newsletter: send budget store failed', err.message);
+      console.error('easy-newsletter: send budget store failed', err.message);
       return json({ error: 'unavailable' }, 503);
     }
     if (over) return json({ error: 'busy' }, 429);
-    // Visitor ids from site-tracking ride in the token, so confirm can join sign_up to
+    // Visitor ids from easy-tracking ride in the token, so confirm can join sign_up to
     // the visitor who filled in the form.
     const ids = {};
     if (ID.test(fields.client_id ?? '')) ids.c = fields.client_id;
@@ -152,7 +152,7 @@ export function newsletter(opts) {
         text: `Please confirm you want the ${siteName} newsletter:\n${url}\n\nIf you did not ask for it, ignore this mail and nothing more will be sent.`,
       });
     } catch (err) {
-      console.error('site-newsletter: subscribe failed', err.message);
+      console.error('easy-newsletter: subscribe failed', err.message);
       return json({ error: 'unavailable' }, 502);
     }
     return json({ ok: true });
@@ -183,7 +183,7 @@ export function newsletter(opts) {
     try {
       return await tracking.trackServer('sign_up', { method: 'newsletter' }, { clientId: ids.c, distinctId: ids.d }, opts.analytics ?? {});
     } catch (err) {
-      console.warn('site-newsletter: sign_up was not sent', err.message);
+      console.warn('easy-newsletter: sign_up was not sent', err.message);
       return 'failed';
     }
   }
@@ -192,7 +192,7 @@ export function newsletter(opts) {
     try {
       return (await count(store, `newsletter:confirmed:${await sha256Hex(token)}`, CONFIRM_TTL)) === 1;
     } catch (err) {
-      console.warn('site-newsletter: send budget store failed, sign_up skipped', err.message);
+      console.warn('easy-newsletter: send budget store failed, sign_up skipped', err.message);
       return false;
     }
   }
@@ -210,7 +210,7 @@ export function newsletter(opts) {
     try {
       result = await sender.confirmContact(data.e);
     } catch (err) {
-      console.error('site-newsletter: confirm failed', err.message);
+      console.error('easy-newsletter: confirm failed', err.message);
       return page('Something went wrong', p('Please try the link again later.'), 502);
     }
     if (result.suppressed) {
@@ -236,7 +236,7 @@ export function newsletter(opts) {
     try {
       await sender.removeContact(data.e);
     } catch (err) {
-      console.error('site-newsletter: unsubscribe failed', err.message);
+      console.error('easy-newsletter: unsubscribe failed', err.message);
       return page('Something went wrong', p('Please try again later.'), 502);
     }
     return page('You are unsubscribed', p(`No more ${siteName} newsletters will go to ${data.e}.`));
