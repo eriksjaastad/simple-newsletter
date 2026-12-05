@@ -1,0 +1,19 @@
+{
+  "name": "site-newsletter",
+  "version": "0.1.0",
+  "description": "Newsletter sign-up, double opt-in, one-click unsubscribe and sending for a site, behind a swappable mail sender.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=18.17" },
+  "exports": {
+    ".": { "types": "./src/browser.d.ts", "default": "./src/browser.js" },
+    "./server": { "types": "./src/server.d.ts", "default": "./src/server.js" }
+  },
+  "bin": {
+    "newsletter-send": "./bin/newsletter-send.js",
+    "newsletter-count": "./bin/newsletter-count.js"
+  },
+  "files": ["src", "bin"],
+  "scripts": { "test": "node --test" },
+  "sideEffects": false
+}
