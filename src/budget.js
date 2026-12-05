@@ -5,7 +5,7 @@
 // The store is required, so nobody gets per-instance limits by accident. memoryStore()
 // lasts as long as the process: right for tests and one long-lived server, but on
 // serverless each instance and cold start counts on its own. Production on Vercel needs
-// a shared store, e.g. Upstash Redis (INCR, then EXPIRE key ttl NX) or a database row.
+// a shared store: the sites' one Upstash Redis database (INCR, then EXPIRE key ttl NX).
 
 export const DEFAULT_LIMITS = Object.freeze({
   perIpPerDay: 5,

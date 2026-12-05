@@ -88,7 +88,7 @@ export function personalizer({ siteUrl, secret, path = DEFAULT_PATHS.unsubscribe
  * @param {object} opts see server.d.ts NewsletterOptions
  */
 export function newsletter(opts) {
-  const { siteName, from, secret, turnstileSecret, sender, store, limits = DEFAULT_LIMITS,
+  const { siteName, from, secret, turnstileSecret, sender, limits = DEFAULT_LIMITS,
     fetch = globalThis.fetch, now = () => Date.now() } = opts;
   const paths = { ...DEFAULT_PATHS, ...opts.paths };
   const origin = siteOrigin(opts.siteUrl);
@@ -96,9 +96,12 @@ export function newsletter(opts) {
   checkSecret(secret);
   if (!turnstileSecret) throw new TypeError('site-newsletter: TURNSTILE_SECRET_KEY is not set');
   if (!sender) throw new TypeError('site-newsletter: no sender');
-  if (typeof store?.incr !== 'function') {
+  if (typeof opts.store?.incr !== 'function') {
     throw new TypeError('site-newsletter: pass a send budget store: a shared one in production, memoryStore() only for one process');
   }
+  // Sites share one store (one Upstash database), so every key starts with this site's host.
+  const host = new URL(origin).host;
+  const store = { incr: (key, ttl) => opts.store.incr(`${host}:${key}`, ttl) };
   const link = (path, token) => linkTo(origin, path, token);
 
   async function turnstileOk(token, ip) {

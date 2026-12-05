@@ -117,6 +117,19 @@ test('handlers built separately share limits through one store, and a store is r
   assert.throws(() => setup({ store: undefined }), /send budget store/);
 });
 
+test('two sites sharing one store keep separate budgets, every key under the site host', async () => {
+  const keys = [];
+  const shared = memoryStore();
+  const store = { incr: (key, ttl) => { keys.push(key); return shared.incr(key, ttl); } };
+  const limits = { perIpPerDay: 1, perEmailPerDay: 9, perDay: 9 };
+  const a = setup({ store, limits });
+  const b = setup({ store, limits, siteUrl: 'https://other.example' });
+  assert.equal((await a.nl.subscribe(post(fields()))).status, 200);
+  assert.equal((await b.nl.subscribe(post(fields()))).status, 200);
+  assert.equal((await a.nl.subscribe(post(fields({ email: 'x@example.com' })))).status, 429);
+  assert.ok(keys.length > 0 && keys.every((k) => k.startsWith('example.com:newsletter:') || k.startsWith('other.example:newsletter:')), keys.join(' '));
+});
+
 test('the budget resets the next day', async () => {
   let t = Date.UTC(2026, 11, 5, 23, 0);
   const now = () => t;
