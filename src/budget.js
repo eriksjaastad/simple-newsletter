@@ -18,7 +18,7 @@ const DAY = 86_400;
 /** store.incr, refusing anything but a count of 1 or more, so a broken store cannot lift the caps. */
 export async function count(store, key, ttlSeconds) {
   const n = await store.incr(key, ttlSeconds);
-  if (!Number.isInteger(n) || n < 1) throw new Error(`easy-newsletter: budget store gave ${typeof n} instead of a count`);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`simple-newsletter: budget store gave ${typeof n} instead of a count`);
   return n;
 }
 

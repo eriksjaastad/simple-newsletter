@@ -20,7 +20,7 @@ function unb64url(s) {
 /** Throw unless the secret is long enough to sign with. */
 export function checkSecret(secret) {
   if (typeof secret !== 'string' || secret.length < MIN_SECRET) {
-    throw new TypeError(`easy-newsletter: NEWSLETTER_SECRET must be at least ${MIN_SECRET} characters`);
+    throw new TypeError(`simple-newsletter: NEWSLETTER_SECRET must be at least ${MIN_SECRET} characters`);
   }
 }
 

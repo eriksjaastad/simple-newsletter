@@ -15,7 +15,7 @@ function io(extra = {}) {
 const dirs = [];
 after(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 async function files(html = `<p>Hi</p><a href="${UNSUBSCRIBE_PLACEHOLDER}">Unsubscribe</a>`, text) {
-  const dir = await mkdtemp(join(tmpdir(), 'easy-newsletter-'));
+  const dir = await mkdtemp(join(tmpdir(), 'simple-newsletter-'));
   dirs.push(dir);
   await writeFile(join(dir, 'a.html'), html);
   if (text !== undefined) await writeFile(join(dir, 'a.txt'), text);

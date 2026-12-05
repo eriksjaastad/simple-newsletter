@@ -1,13 +1,13 @@
 {
-  "name": "@eriksjaastad/easy-newsletter",
-  "version": "0.2.0",
+  "name": "@eriksjaastad/simple-newsletter",
+  "version": "0.3.0",
   "description": "Newsletter sign-up, double opt-in, one-click unsubscribe and sending for a site, behind a swappable mail sender.",
   "keywords": ["newsletter", "double-opt-in", "unsubscribe", "rfc8058", "resend", "turnstile", "email", "vercel", "signup"],
   "author": "Erik Sjaastad",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/eriksjaastad/easy-newsletter.git" },
-  "homepage": "https://github.com/eriksjaastad/easy-newsletter#readme",
-  "bugs": { "url": "https://github.com/eriksjaastad/easy-newsletter/issues" },
+  "repository": { "type": "git", "url": "git+https://github.com/eriksjaastad/simple-newsletter.git" },
+  "homepage": "https://github.com/eriksjaastad/simple-newsletter#readme",
+  "bugs": { "url": "https://github.com/eriksjaastad/simple-newsletter/issues" },
   "type": "module",
   "engines": { "node": ">=18.17" },
   "exports": {

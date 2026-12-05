@@ -1,7 +1,7 @@
 // Browser side: wire a plain HTML sign-up form to the site's subscribe route. The form
 // holds an email input named "email" and a Cloudflare Turnstile widget, which adds its
 // token as the hidden "cf-turnstile-response" field. No tracking of its own: visitor ids
-// are sent only if the site passes them (easy-tracking's visitorIds), so the server can
+// are sent only if the site passes them (simple-ab-testing's visitorIds), so the server can
 // join the sign_up event to this visitor.
 
 export const MESSAGES = Object.freeze({
