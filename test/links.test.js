@@ -54,7 +54,7 @@ test('confirm of a reader who stopped all mail subscribes nothing and sends no s
   assert.equal(tracked.length, 0);
 });
 
-test('confirm still subscribes when analytics fails or easy-tracking is absent', async (t) => {
+test('confirm still subscribes when analytics fails or simple-ab-testing is absent', async (t) => {
   quiet(t, 'warn');
   const failing = setup({ tracking: { trackServer: async () => { throw new TypeError('bad event'); } } });
   const tok = await token('confirm', { e: 'a@example.com' });
@@ -165,16 +165,16 @@ test('names and addresses are escaped in pages', async () => {
   assert.match(await res.text(), /A&#60;b&#62;/);
 });
 
-test('with tracking left out, an installed easy-tracking package is never loaded', async (t) => {
+test('with tracking left out, an installed simple-ab-testing package is never loaded', async (t) => {
   const { mkdir, writeFile, rm } = await import('node:fs/promises');
-  const pkg = new URL('../node_modules/@eriksjaastad/easy-tracking/', import.meta.url);
+  const pkg = new URL('../node_modules/@eriksjaastad/simple-ab-testing/', import.meta.url);
   await mkdir(pkg, { recursive: true });
   t.after(() => rm(pkg, { recursive: true, force: true }));
-  await writeFile(new URL('package.json', pkg), JSON.stringify({ name: '@eriksjaastad/easy-tracking', type: 'module', exports: { './server': './server.js' } }));
-  await writeFile(new URL('server.js', pkg), 'globalThis.__easyTrackingLoaded = true;\nexport async function trackServer() { globalThis.__easyTrackingCalled = true; return "sent"; }\n');
+  await writeFile(new URL('package.json', pkg), JSON.stringify({ name: '@eriksjaastad/simple-ab-testing', type: 'module', exports: { './server': './server.js' } }));
+  await writeFile(new URL('server.js', pkg), 'globalThis.__simpleAbTestingLoaded = true;\nexport async function trackServer() { globalThis.__simpleAbTestingCalled = true; return "sent"; }\n');
   const { nl } = setup({ tracking: undefined });
   const tok = await token('confirm', { e: 'b@example.com', c: 'cid' });
   assert.equal((await nl.confirm(at('/c', tok, 'POST'))).status, 200);
-  assert.equal(globalThis.__easyTrackingLoaded, undefined);
-  assert.equal(globalThis.__easyTrackingCalled, undefined);
+  assert.equal(globalThis.__simpleAbTestingLoaded, undefined);
+  assert.equal(globalThis.__simpleAbTestingCalled, undefined);
 });
