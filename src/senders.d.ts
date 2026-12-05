@@ -18,7 +18,8 @@ export interface Broadcast {
 export interface Sender {
   name: string;
   addContact(email: string): Promise<void>;
-  confirmContact(email: string): Promise<void>;
+  /** suppressed: the reader unsubscribed from all mail, so nothing was changed. */
+  confirmContact(email: string): Promise<{ suppressed: boolean }>;
   removeContact(email: string): Promise<void>;
   sendMail(mail: Mail): Promise<{ id: string }>;
   sendBroadcast(broadcast: Broadcast): Promise<{ id: string; count?: number }>;
@@ -32,6 +33,7 @@ export declare function resendSender(opts: {
 }): Sender;
 export interface FakeSender extends Sender {
   contacts: Map<string, 'pending' | 'subscribed'>;
+  suppressed: Set<string>;
   sent: Mail[];
 }
 export declare function fakeSender(): FakeSender;
