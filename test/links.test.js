@@ -60,7 +60,7 @@ test('confirm still subscribes when analytics fails or site-tracking is absent',
   const tok = await token('confirm', { e: 'a@example.com' });
   assert.equal((await failing.nl.confirm(at('/c', tok, 'POST'))).status, 200);
   assert.equal(failing.sender.contacts.get('a@example.com'), 'subscribed');
-  // Not installed here, so the lazy import fails and sign_up is skipped quietly.
+  // Left out: no module is imported by name, and sign_up is skipped quietly.
   const absent = setup({ tracking: undefined });
   assert.equal((await absent.nl.confirm(at('/c', tok, 'POST'))).status, 200);
   assert.equal(absent.sender.contacts.get('a@example.com'), 'subscribed');

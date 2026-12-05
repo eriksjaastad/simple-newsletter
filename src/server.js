@@ -176,16 +176,10 @@ export function newsletter(opts) {
   const expired = () => page('This link has expired', p('Please sign up again on the site.'), 400);
 
   async function signUp(ids) {
-    let tracking = opts.tracking;
-    if (tracking === undefined) {
-      try {
-        tracking = await import('site-tracking/server');
-      } catch (err) {
-        if (err?.code !== 'ERR_MODULE_NOT_FOUND') console.warn('site-newsletter: site-tracking did not load', err.message);
-        return 'skipped';
-      }
-    }
-    if (!tracking?.trackServer) return 'skipped';
+    // Only a module the site passes in: importing one by name could load whatever package
+    // someone published under that name.
+    const tracking = opts.tracking;
+    if (typeof tracking?.trackServer !== 'function') return 'skipped';
     try {
       return await tracking.trackServer('sign_up', { method: 'newsletter' }, { clientId: ids.c, distinctId: ids.d }, opts.analytics ?? {});
     } catch (err) {

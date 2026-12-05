@@ -208,10 +208,8 @@ travel inside the signed confirm token. `analytics` is passed through unchanged.
 
 - Pass `tracking` as any object with a `trackServer` function (site-tracking's
   `site-tracking/server` module has this shape).
-- Pass `tracking: null` to turn the event off.
-- If you leave `tracking` out, the package tries `import('site-tracking/server')` and
-  skips the event quietly if no such module is installed. Passing it explicitly is the
-  reliable choice.
+- Leave `tracking` out, or pass `null`, and no event is sent. The package never imports
+  an analytics module by name on its own.
 
 A failed analytics call is logged and never fails the confirmation.
 
