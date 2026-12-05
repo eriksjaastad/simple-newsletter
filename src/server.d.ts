@@ -28,7 +28,8 @@ export interface NewsletterOptions {
   /** TURNSTILE_SECRET_KEY. */
   turnstileSecret: string;
   sender: Sender;
-  store?: Store;
+  /** Required: a shared store in production; memoryStore() counts per process only. */
+  store: Store;
   limits?: Limits;
   paths?: { confirm?: string; unsubscribe?: string };
   fetch?: typeof fetch;
@@ -39,4 +40,4 @@ export interface Handlers {
   subscribe(request: Request): Promise<Response>;
 }
 export declare function newsletter(opts: NewsletterOptions): Handlers;
-export declare function newsletterFromEnv(env?: Record<string, string | undefined>, overrides?: Partial<NewsletterOptions>): Handlers;
+export declare function newsletterFromEnv(env?: Record<string, string | undefined>, overrides: Partial<NewsletterOptions> & { store: Store }): Handlers;

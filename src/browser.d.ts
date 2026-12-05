@@ -8,7 +8,9 @@ export interface SignupFormOptions {
   ids?: () => { clientId?: string; distinctId?: string };
   messages?: Partial<typeof MESSAGES>;
   fetch?: typeof fetch;
-  turnstile?: { reset(): void };
+  turnstile?: { reset(widget?: string | Element): void };
+  /** The Turnstile widget id or container to reset; defaults to the form's .cf-turnstile. */
+  widget?: string | Element;
 }
 /** Send the form with fetch and report in its [data-newsletter-status] region. Returns a detach function. */
 export declare function signupForm(form: HTMLFormElement, opts?: SignupFormOptions): () => void;

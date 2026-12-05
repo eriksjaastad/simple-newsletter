@@ -3,7 +3,7 @@
 // environment (Doppler at runtime), never from files.
 
 import { signToken, checkSecret } from './tokens.js';
-import { spend, memoryStore, DEFAULT_LIMITS } from './budget.js';
+import { spend, DEFAULT_LIMITS } from './budget.js';
 import { senderFromEnv } from './senders.js';
 
 export { signToken, verifyToken } from './tokens.js';
@@ -18,7 +18,7 @@ const ID = /^[\w.-]{1,100}$/; // a site-tracking visitor id: GA4 client id or a 
 
 // RFC 5321 caps an address at 254 characters. No spaces, quotes, angle brackets, commas
 // or line breaks, so an address can never add a header or a second recipient.
-const EMAIL = /^[^\s@<>()[\]\\,;:"']+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 
 /** The address in a canonical form, or null if it is not one this package accepts. */
 export function normalizeEmail(value) {
@@ -61,7 +61,7 @@ async function readFields(request) {
  * @param {object} opts see server.d.ts NewsletterOptions
  */
 export function newsletter(opts) {
-  const { siteName, from, secret, turnstileSecret, sender, store = memoryStore(), limits = DEFAULT_LIMITS,
+  const { siteName, from, secret, turnstileSecret, sender, store, limits = DEFAULT_LIMITS,
     fetch = globalThis.fetch, now = () => Date.now() } = opts;
   const paths = { confirm: '/api/newsletter/confirm', unsubscribe: '/api/newsletter/unsubscribe', ...opts.paths };
   const site = new URL(opts.siteUrl ?? '');
@@ -70,6 +70,9 @@ export function newsletter(opts) {
   checkSecret(secret);
   if (!turnstileSecret) throw new TypeError('site-newsletter: TURNSTILE_SECRET_KEY is not set');
   if (!sender) throw new TypeError('site-newsletter: no sender');
+  if (typeof store?.incr !== 'function') {
+    throw new TypeError('site-newsletter: pass a send budget store: a shared one in production, memoryStore() only for one process');
+  }
   // Links in mail are built from the configured site URL, never from the request's Host.
   const link = (path, token) => `${site.origin}${path}?token=${encodeURIComponent(token)}`;
 
@@ -125,8 +128,7 @@ export function newsletter(opts) {
 }
 
 /**
- * newsletter() configured from the environment. Overrides win, e.g. { store } for a
- * shared store or { siteName }.
+ * newsletter() configured from the environment. Overrides win; { store } is required.
  */
 export function newsletterFromEnv(env = process.env, overrides = {}) {
   return newsletter({

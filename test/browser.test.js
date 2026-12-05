@@ -6,19 +6,22 @@ import { signupForm, MESSAGES } from '../src/browser.js';
 function fakeForm({ email = 'a@example.com', token = 'tok' } = {}) {
   const attrs = (el) => Object.assign(el, { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } });
   const status = attrs({ textContent: '' });
-  const button = { disabled: false };
+  const button = { disabled: false }; // a <button> with no type
+  const widget = { widget: true };
   let handler;
+  let prevented = 0;
   const form = attrs({
     action: '/api/newsletter/subscribe',
     elements: { email: { value: email }, 'cf-turnstile-response': { value: token } },
     resets: 0,
     reset() { this.resets++; },
-    querySelector: (sel) => (sel === '[data-newsletter-status]' ? status : button),
+    querySelector: (sel) => ({ '[data-newsletter-status]': status, '.cf-turnstile': widget })[sel] ?? null,
+    querySelectorAll: (sel) => (sel.includes('button:not([type])') ? [button] : []),
     addEventListener: (type, fn) => { handler = fn; },
     removeEventListener: () => { handler = null; },
-    submit: () => handler({ preventDefault() {} }),
+    submit: () => handler({ preventDefault() { prevented++; } }),
   });
-  return { form, status, button, handler: () => handler };
+  return { form, status, button, widget, prevented: () => prevented };
 }
 
 function reply(body, status = 200) {
@@ -28,10 +31,10 @@ function reply(body, status = 200) {
 }
 
 test('a successful sign-up posts email, token and visitor ids and says to check the inbox', async () => {
-  const { form, status } = fakeForm();
+  const { form, status, widget, prevented } = fakeForm();
   const { fetch, calls } = reply({ ok: true });
-  let resets = 0;
-  signupForm(form, { fetch, ids: () => ({ clientId: '1.2', distinctId: 'v1' }), turnstile: { reset: () => resets++ } });
+  const resets = [];
+  signupForm(form, { fetch, ids: () => ({ clientId: '1.2', distinctId: 'v1' }), turnstile: { reset: (w) => resets.push(w) } });
   assert.equal(status.attrs.role, 'status');
   assert.equal(status.attrs['aria-live'], 'polite');
   assert.equal(await form.submit(), 'ok');
@@ -39,7 +42,8 @@ test('a successful sign-up posts email, token and visitor ids and says to check 
     body: { email: 'a@example.com', 'cf-turnstile-response': 'tok', client_id: '1.2', distinct_id: 'v1' } }]);
   assert.equal(status.textContent, MESSAGES.ok);
   assert.equal(form.resets, 1);
-  assert.equal(resets, 1);
+  assert.deepEqual(resets, [widget], 'resets this form\'s widget');
+  assert.equal(prevented(), 1, 'no page load');
   assert.equal(form.attrs['aria-busy'], undefined);
 });
 
@@ -61,4 +65,35 @@ test('a network failure is reported, not thrown, and sends no ids unless given',
   assert.equal(await form.submit(), 'error');
   assert.equal(status.textContent, MESSAGES.error);
   assert.deepEqual(Object.keys(calls[0]), ['email', 'cf-turnstile-response']);
+});
+
+test('a second submit while one is in flight is ignored and the button is disabled meanwhile', async () => {
+  const { form, status, button } = fakeForm();
+  let release;
+  const calls = [];
+  const fetch = (url, init) => { calls.push(init); return new Promise((r) => { release = () => r(Response.json({ ok: true })); }); };
+  signupForm(form, { fetch, turnstile: { reset() {} } });
+  const first = form.submit();
+  await Promise.resolve();
+  assert.equal(button.disabled, true);
+  assert.equal(await form.submit(), 'pending');
+  release();
+  assert.equal(await first, 'ok');
+  assert.equal(calls.length, 1);
+  assert.equal(status.textContent, MESSAGES.ok);
+  assert.equal(button.disabled, false);
+  release = null;
+  const again = form.submit();
+  await Promise.resolve();
+  release();
+  assert.equal(await again, 'ok', 'a later submit goes through');
+});
+
+test('a throwing ids() still ends the attempt cleanly', async () => {
+  const { form, status, button } = fakeForm();
+  signupForm(form, { fetch: reply({ ok: true }).fetch, ids: () => { throw new Error('x'); }, turnstile: { reset() {} } });
+  assert.equal(await form.submit(), 'error');
+  assert.equal(status.textContent, MESSAGES.error);
+  assert.equal(button.disabled, false);
+  assert.equal(form.attrs['aria-busy'], undefined);
 });

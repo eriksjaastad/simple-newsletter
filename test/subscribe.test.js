@@ -18,7 +18,7 @@ function setup({ success = true, status, ...extra } = {}) {
   const sender = fakeSender();
   const ts = turnstile(success, status);
   const nl = newsletter({ siteUrl: 'https://example.com', siteName: 'Example', from: 'Example <news@example.com>',
-    secret, turnstileSecret: 'ts_secret', sender, fetch: ts.fetch, ...extra });
+    secret, turnstileSecret: 'ts_secret', sender, fetch: ts.fetch, store: memoryStore(), ...extra });
   return { nl, sender, ts };
 }
 
@@ -81,16 +81,40 @@ test('subscribe says unavailable when Turnstile itself fails', async (t) => {
   assert.equal(sender.sent.length, 0);
 });
 
-test('subscribe stops at each send budget cap', async () => {
-  const limits = { perIpPerDay: 2, perEmailPerDay: 1, perDay: 3 };
-  const { nl, sender } = setup({ limits, store: memoryStore() });
-  const status = async (email, ip) => (await nl.subscribe(post(fields({ email }), { ip }))).status;
-  assert.equal(await status('a@example.com', '1.1.1.1'), 200);
-  assert.equal(await status('a@example.com', '2.2.2.2'), 429, 'same email again');
-  assert.equal(await status('b@example.com', '1.1.1.1'), 200);
-  assert.equal(await status('c@example.com', '1.1.1.1'), 429, 'same IP a third time');
-  assert.equal(await status('d@example.com', '3.3.3.3'), 429, 'site total');
-  assert.equal(sender.sent.length, 2);
+test('subscribe stops at each send budget cap on its own', async () => {
+  const big = 100;
+  const cases = [
+    ['perIpPerDay', { perIpPerDay: 2, perEmailPerDay: big, perDay: big }, (i) => [`r${i}@example.com`, '1.1.1.1']],
+    ['perEmailPerDay', { perIpPerDay: big, perEmailPerDay: 2, perDay: big }, (i) => ['same@example.com', `10.0.0.${i}`]],
+    ['perDay', { perIpPerDay: big, perEmailPerDay: big, perDay: 2 }, (i) => [`r${i}@example.com`, `10.0.0.${i}`]],
+  ];
+  for (const [name, limits, who] of cases) {
+    const { nl, sender } = setup({ limits });
+    const status = async (i) => { const [email, ip] = who(i); return (await nl.subscribe(post(fields({ email }), { ip }))).status; };
+    assert.equal(await status(1), 200, name);
+    assert.equal(await status(2), 200, `${name}: the boundary request is allowed`);
+    const before = sender.contacts.size;
+    assert.equal(await status(3), 429, `${name}: one past the cap`);
+    assert.equal(sender.sent.length, 2, name);
+    assert.equal(sender.contacts.size, before, `${name}: no contact added past the cap`);
+  }
+});
+
+test('a flood from one IP or at one address leaves the site\'s day for others', async () => {
+  const { nl } = setup({ limits: { perIpPerDay: 1, perEmailPerDay: 1, perDay: 3 } });
+  for (let i = 0; i < 20; i++) await nl.subscribe(post(fields({ email: `f${i}@example.com` }), { ip: '6.6.6.6' }));
+  for (let i = 0; i < 20; i++) await nl.subscribe(post(fields({ email: 'victim@example.com' }), { ip: `7.7.${i}.1` }));
+  assert.equal((await nl.subscribe(post(fields({ email: 'other@example.com' }), { ip: '8.8.8.8' }))).status, 200);
+});
+
+test('handlers built separately share limits through one store, and a store is required', async () => {
+  const store = memoryStore();
+  const limits = { perIpPerDay: 1, perEmailPerDay: 9, perDay: 9 };
+  const a = setup({ store, limits });
+  const b = setup({ store, limits });
+  assert.equal((await a.nl.subscribe(post(fields()))).status, 200);
+  assert.equal((await b.nl.subscribe(post(fields({ email: 'x@example.com' })))).status, 429);
+  assert.throws(() => setup({ store: undefined }), /send budget store/);
 });
 
 test('the budget resets the next day', async () => {
@@ -120,17 +144,20 @@ test('subscribe refuses other methods and junk bodies', async () => {
 });
 
 test('configuration is checked when the handlers are built', () => {
-  const base = { siteUrl: 'https://example.com', siteName: 'E', from: 'n@example.com', secret, turnstileSecret: 't', sender: fakeSender() };
+  const base = { siteUrl: 'https://example.com', siteName: 'E', from: 'n@example.com', secret, turnstileSecret: 't',
+    sender: fakeSender(), store: memoryStore() };
   assert.throws(() => newsletter({ ...base, siteUrl: 'http://example.com' }), /https/);
   assert.throws(() => newsletter({ ...base, from: 'n@example.com\r\nBcc: x@evil.test' }), /one line/);
   assert.throws(() => newsletter({ ...base, turnstileSecret: '' }), /TURNSTILE_SECRET_KEY/);
   assert.ok(newsletter({ ...base, siteUrl: 'http://localhost:3000' }).subscribe);
   const env = { NEWSLETTER_SITE_URL: 'https://example.com', NEWSLETTER_SITE_NAME: 'E', NEWSLETTER_FROM: 'n@example.com',
     NEWSLETTER_SECRET: secret, TURNSTILE_SECRET_KEY: 't', NEWSLETTER_SENDER: 'fake' };
-  assert.ok(newsletterFromEnv(env).subscribe);
+  assert.ok(newsletterFromEnv(env, { store: memoryStore() }).subscribe);
+  assert.throws(() => newsletterFromEnv(env), /send budget store/);
 });
 
 test('normalizeEmail lowercases and trims, and accepts plus addresses', () => {
   assert.equal(normalizeEmail(' A+news@Example.CO.uk '), 'a+news@example.co.uk');
   assert.equal(normalizeEmail('a@-example.com'), null);
+  assert.equal(normalizeEmail("O'Brien@example.com"), "o'brien@example.com");
 });

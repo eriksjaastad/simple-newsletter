@@ -2,9 +2,10 @@
 // Turnstile and a daily budget). Counters live in a store with one method:
 //   incr(key, ttlSeconds) -> Promise<number>  the count after adding one; the key expires
 //                                              ttlSeconds after it was first set
-// memoryStore() is the default and lasts as long as the process, so on serverless each
-// instance counts on its own. Production needs a shared store, e.g. Upstash Redis
-// (INCR then EXPIRE NX) or a database row per key.
+// The store is required, so nobody gets per-instance limits by accident. memoryStore()
+// lasts as long as the process: right for tests and one long-lived server, but on
+// serverless each instance and cold start counts on its own. Production on Vercel needs
+// a shared store, e.g. Upstash Redis (INCR, then EXPIRE key ttl NX) or a database row.
 
 export const DEFAULT_LIMITS = Object.freeze({
   perIpPerDay: 5,
@@ -31,18 +32,20 @@ export function memoryStore({ now = () => Date.now() } = {}) {
 
 /**
  * Count one send against each cap; returns the name of the first cap passed, or null.
- * Every counter is bumped even when one is over, so a flood stays counted.
+ * The per-IP and per-address counters always count, so a flood stays counted; the site's
+ * daily counter counts only attempts both let through, so one flood cannot use up the
+ * day for everyone else.
  * @param {{ ip: string, emailKey: string }} who
  * @param {{ store: { incr(key: string, ttl: number): Promise<number> }, limits?: object, now?: number }} opts
  */
 export async function spend({ ip, emailKey }, { store, limits = DEFAULT_LIMITS, now = Date.now() }) {
   const day = new Date(now).toISOString().slice(0, 10);
-  const checks = [
+  const narrow = [
     ['perIpPerDay', `newsletter:ip:${ip}:${day}`],
     ['perEmailPerDay', `newsletter:email:${emailKey}:${day}`],
-    ['perDay', `newsletter:day:${day}`],
   ];
-  const counts = await Promise.all(checks.map(([, k]) => store.incr(k, DAY)));
-  const over = checks.findIndex(([name], i) => counts[i] > limits[name]);
-  return over === -1 ? null : checks[over][0];
+  const counts = await Promise.all(narrow.map(([, k]) => store.incr(k, DAY)));
+  const over = narrow.find(([name], i) => counts[i] > limits[name]);
+  if (over) return over[0];
+  return (await store.incr(`newsletter:day:${day}`, DAY)) > limits.perDay ? 'perDay' : null;
 }
