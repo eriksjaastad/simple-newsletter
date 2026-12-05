@@ -165,7 +165,8 @@ newsletter-count
 ```
 
 Contacts belong to the whole Resend account, so one account-wide key counts every site.
-The daily run lives in project-tracker's morning digest, not in this package or any site.
+The daily run will live in project-tracker's morning digest (carded there, not built yet),
+not in this package or any site. Until it is, nothing checks the count.
 
 It reads the key from `RESEND_API_KEY` (or the variables named on the command line). A contact
 behind two keys of one account counts once, and unconfirmed contacts count, as they do
