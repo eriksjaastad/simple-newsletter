@@ -2,7 +2,7 @@
 // Vercel functions, middleware or any web-standard runtime. Keys come from the
 // environment (Doppler at runtime), never from files.
 
-import { signToken, checkSecret } from './tokens.js';
+import { signToken, verifyToken, checkSecret } from './tokens.js';
 import { spend, DEFAULT_LIMITS } from './budget.js';
 import { senderFromEnv } from './senders.js';
 
@@ -12,6 +12,7 @@ export { resendSender, fakeSender, senderFromEnv, UNSUBSCRIBE_PLACEHOLDER } from
 
 export const TURNSTILE_VERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 export const CONFIRM_TTL = 2 * 86_400;
+export const UNSUBSCRIBE_TTL = 365 * 86_400; // well past the 30 days US law wants a link to work
 const MAX_BODY = 4096;
 const TIMEOUT_MS = 5000;
 const ID = /^[\w.-]{1,100}$/; // a site-tracking visitor id: GA4 client id or a UUID
@@ -56,6 +57,32 @@ async function readFields(request) {
   return Object.fromEntries(new URLSearchParams(text));
 }
 
+const DEFAULT_PATHS = Object.freeze({ confirm: '/api/newsletter/confirm', unsubscribe: '/api/newsletter/unsubscribe' });
+
+// Links in mail are built from the configured site URL, never from the request's Host.
+function siteOrigin(siteUrl) {
+  const site = new URL(siteUrl ?? '');
+  if (site.protocol !== 'https:' && site.hostname !== 'localhost') throw new TypeError('site-newsletter: NEWSLETTER_SITE_URL must be https');
+  return site.origin;
+}
+const linkTo = (origin, path, token) => `${origin}${path}?token=${encodeURIComponent(token)}`;
+
+/**
+ * The unsubscribe link and RFC 8058 one-click headers for one reader, for senders that
+ * mail each reader themselves (newsletter-send passes it to sendBroadcast as personalize).
+ * @param {{ siteUrl: string, secret: string, path?: string, now?: () => number }} opts
+ * @returns {(email: string) => Promise<{ unsubscribeUrl: string, headers: Record<string, string> }>}
+ */
+export function personalizer({ siteUrl, secret, path = DEFAULT_PATHS.unsubscribe, now = () => Date.now() }) {
+  const origin = siteOrigin(siteUrl);
+  checkSecret(secret);
+  return async (email) => {
+    const token = await signToken('unsubscribe', { e: email }, { secret, ttlSeconds: UNSUBSCRIBE_TTL, now: now() });
+    const unsubscribeUrl = linkTo(origin, path, token);
+    return { unsubscribeUrl, headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } };
+  };
+}
+
 /**
  * Build the handlers for one site. Every option has an env form in newsletterFromEnv.
  * @param {object} opts see server.d.ts NewsletterOptions
@@ -63,9 +90,8 @@ async function readFields(request) {
 export function newsletter(opts) {
   const { siteName, from, secret, turnstileSecret, sender, store, limits = DEFAULT_LIMITS,
     fetch = globalThis.fetch, now = () => Date.now() } = opts;
-  const paths = { confirm: '/api/newsletter/confirm', unsubscribe: '/api/newsletter/unsubscribe', ...opts.paths };
-  const site = new URL(opts.siteUrl ?? '');
-  if (site.protocol !== 'https:' && site.hostname !== 'localhost') throw new TypeError('site-newsletter: NEWSLETTER_SITE_URL must be https');
+  const paths = { ...DEFAULT_PATHS, ...opts.paths };
+  const origin = siteOrigin(opts.siteUrl);
   if (!siteName || !from || /[\r\n]/.test(siteName + from)) throw new TypeError('site-newsletter: site name and NEWSLETTER_FROM are required, one line each');
   checkSecret(secret);
   if (!turnstileSecret) throw new TypeError('site-newsletter: TURNSTILE_SECRET_KEY is not set');
@@ -73,8 +99,7 @@ export function newsletter(opts) {
   if (typeof store?.incr !== 'function') {
     throw new TypeError('site-newsletter: pass a send budget store: a shared one in production, memoryStore() only for one process');
   }
-  // Links in mail are built from the configured site URL, never from the request's Host.
-  const link = (path, token) => `${site.origin}${path}?token=${encodeURIComponent(token)}`;
+  const link = (path, token) => linkTo(origin, path, token);
 
   async function turnstileOk(token, ip) {
     if (typeof token !== 'string' || !token || token.length > 2048) return false;
@@ -124,7 +149,84 @@ export function newsletter(opts) {
     return json({ ok: true });
   }
 
-  return { subscribe };
+  // A small HTML page for the links in mail. no-referrer keeps the token in the URL out
+  // of any later request; noindex keeps these pages out of search.
+  function page(title, body, status = 200) {
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`
+      + `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title></head>`
+      + `<body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`;
+    return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' } });
+  }
+  const p = (text) => `<p>${escapeHtml(text)}</p>`;
+  // A page whose button POSTs the same token back. Link scanners in mail systems open
+  // links with GET, so a GET never changes anything.
+  const button = (title, text, label, token) => page(title,
+    `${p(text)}<form method="post" action="?token=${escapeHtml(encodeURIComponent(token))}"><button type="submit">${escapeHtml(label)}</button></form>`);
+  const tokenOf = (request) => new URL(request.url).searchParams.get('token');
+  const expired = () => page('This link has expired', p('Please sign up again on the site.'), 400);
+
+  async function signUp(ids) {
+    let tracking = opts.tracking;
+    if (tracking === undefined) {
+      try {
+        tracking = await import('site-tracking/server');
+      } catch (err) {
+        if (err?.code !== 'ERR_MODULE_NOT_FOUND') console.warn('site-newsletter: site-tracking did not load', err.message);
+        return 'skipped';
+      }
+    }
+    if (!tracking?.trackServer) return 'skipped';
+    try {
+      return await tracking.trackServer('sign_up', { method: 'newsletter' }, { clientId: ids.c, distinctId: ids.d }, opts.analytics ?? {});
+    } catch (err) {
+      console.warn('site-newsletter: sign_up was not sent', err.message);
+      return 'failed';
+    }
+  }
+
+  /** GET: a confirm button. POST: join the list and send sign_up. */
+  async function confirm(request) {
+    if (request.method !== 'GET' && request.method !== 'POST') return page('Not allowed', '', 405);
+    const token = tokenOf(request);
+    const data = await verifyToken(token, 'confirm', { secret, now: now() });
+    if (!data) return expired();
+    if (request.method === 'GET') {
+      return button('Confirm your subscription', `Get the ${siteName} newsletter at ${data.e}?`, 'Yes, subscribe me', token);
+    }
+    let result;
+    try {
+      result = await sender.confirmContact(data.e);
+    } catch (err) {
+      console.error('site-newsletter: confirm failed', err.message);
+      return page('Something went wrong', p('Please try the link again later.'), 502);
+    }
+    if (result.suppressed) {
+      return page('Not subscribed', p('This address asked earlier to get no newsletters from us, so it was not subscribed.'));
+    }
+    await signUp(data);
+    return page('You are subscribed', p(`Thanks! The ${siteName} newsletter will come to ${data.e}.`));
+  }
+
+  /** GET: an unsubscribe button. POST (the button, or a mail app's one-click per RFC 8058): leave the list. */
+  async function unsubscribe(request) {
+    if (request.method !== 'GET' && request.method !== 'POST') return page('Not allowed', '', 405);
+    const token = tokenOf(request);
+    const data = await verifyToken(token, 'unsubscribe', { secret, now: now() });
+    if (!data) return page('This link has expired', p('Use the unsubscribe link in a more recent newsletter.'), 400);
+    if (request.method === 'GET') {
+      return button('Unsubscribe', `Stop the ${siteName} newsletter to ${data.e}?`, 'Unsubscribe', token);
+    }
+    try {
+      await sender.removeContact(data.e);
+    } catch (err) {
+      console.error('site-newsletter: unsubscribe failed', err.message);
+      return page('Something went wrong', p('Please try again later.'), 502);
+    }
+    return page('You are unsubscribed', p(`No more ${siteName} newsletters will go to ${data.e}.`));
+  }
+
+  return { subscribe, confirm, unsubscribe };
 }
 
 /**
