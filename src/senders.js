@@ -59,7 +59,9 @@ export function resendSender({ apiKey, segmentId, topicId, fetch = globalThis.fe
       const found = await call('GET', contact(email));
       if (typeof found?.unsubscribed !== 'boolean') throw new Error('site-newsletter: Resend contact reply has no unsubscribed flag');
       if (found.unsubscribed) return { suppressed: true };
-      await call('POST', `${contact(email)}/segments/${segment}`);
+      // 409 would mean already in the segment: a retry or a returning reader.
+      await call('POST', `${contact(email)}/segments/${segment}`, undefined, { ok: [409] });
+      // A returning reader may have opted out of the topic on Resend's page.
       await call('PATCH', `${contact(email)}/topics`, [{ id: topic, subscription: 'opt_in' }]);
       return { suppressed: false };
     },

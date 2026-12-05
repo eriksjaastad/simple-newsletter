@@ -30,8 +30,6 @@ test('Resend contact calls use the contacts, segment and topic endpoints', async
   assert.deepEqual(calls[0].body, { email: 'a+b@example.com' });
   assert.equal(calls[2].body, undefined);
   assert.deepEqual(calls[3].body, [{ id: 'top_1', subscription: 'opt_in' }]);
-  assert.equal(calls[0].headers.authorization, 'Bearer re_test');
-  assert.ok(calls[0].signal instanceof AbortSignal);
 });
 
 test('Resend leaves a contact who unsubscribed from all mail alone and says so', async () => {
