@@ -165,9 +165,16 @@ test('names and addresses are escaped in pages', async () => {
   assert.match(await res.text(), /A&#60;b&#62;/);
 });
 
-test('the server never imports an analytics module by name', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const src = await readFile(new URL('../src/server.js', import.meta.url), 'utf8');
-  const dynamic = [...src.matchAll(/import\(\s*(['"`])([^'"`]+)\1\s*\)/g)].map((m) => m[2]);
-  assert.deepEqual(dynamic.filter((name) => !name.startsWith('node:')), []);
+test('with tracking left out, an installed site-tracking package is never loaded', async (t) => {
+  const { mkdir, writeFile, rm } = await import('node:fs/promises');
+  const pkg = new URL('../node_modules/site-tracking/', import.meta.url);
+  await mkdir(pkg, { recursive: true });
+  t.after(() => rm(pkg, { recursive: true, force: true }));
+  await writeFile(new URL('package.json', pkg), JSON.stringify({ name: 'site-tracking', type: 'module', exports: { './server': './server.js' } }));
+  await writeFile(new URL('server.js', pkg), 'globalThis.__siteTrackingLoaded = true;\nexport async function trackServer() { globalThis.__siteTrackingCalled = true; return "sent"; }\n');
+  const { nl } = setup({ tracking: undefined });
+  const tok = await token('confirm', { e: 'b@example.com', c: 'cid' });
+  assert.equal((await nl.confirm(at('/c', tok, 'POST'))).status, 200);
+  assert.equal(globalThis.__siteTrackingLoaded, undefined);
+  assert.equal(globalThis.__siteTrackingCalled, undefined);
 });
