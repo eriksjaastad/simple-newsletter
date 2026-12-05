@@ -129,9 +129,11 @@ test('the budget resets the next day', async () => {
 
 test('subscribe says unavailable when the budget store fails, and sends nothing', async (t) => {
   quiet(t);
-  const { nl, sender } = setup({ store: { incr: async () => { throw new Error('redis down'); } } });
-  assert.equal((await nl.subscribe(post(fields()))).status, 503);
-  assert.equal(sender.sent.length + sender.contacts.size, 0);
+  for (const incr of [async () => { throw new Error('redis down'); }, async () => undefined, async () => 0, async () => '1']) {
+    const { nl, sender } = setup({ store: { incr } });
+    assert.equal((await nl.subscribe(post(fields()))).status, 503);
+    assert.equal(sender.sent.length + sender.contacts.size, 0);
+  }
 });
 
 test('subscribe reports a sender failure instead of success', async (t) => {

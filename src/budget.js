@@ -15,6 +15,13 @@ export const DEFAULT_LIMITS = Object.freeze({
 
 const DAY = 86_400;
 
+/** store.incr, refusing anything but a count of 1 or more, so a broken store cannot lift the caps. */
+export async function count(store, key, ttlSeconds) {
+  const n = await store.incr(key, ttlSeconds);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`site-newsletter: budget store gave ${typeof n} instead of a count`);
+  return n;
+}
+
 /** An in-memory store: fine for one long-lived process and for tests. */
 export function memoryStore({ now = () => Date.now() } = {}) {
   const counts = new Map(); // key -> { n, until }
@@ -44,8 +51,8 @@ export async function spend({ ip, emailKey }, { store, limits = DEFAULT_LIMITS, 
     ['perIpPerDay', `newsletter:ip:${ip}:${day}`],
     ['perEmailPerDay', `newsletter:email:${emailKey}:${day}`],
   ];
-  const counts = await Promise.all(narrow.map(([, k]) => store.incr(k, DAY)));
+  const counts = await Promise.all(narrow.map(([, k]) => count(store, k, DAY)));
   const over = narrow.find(([name], i) => counts[i] > limits[name]);
   if (over) return over[0];
-  return (await store.incr(`newsletter:day:${day}`, DAY)) > limits.perDay ? 'perDay' : null;
+  return (await count(store, `newsletter:day:${day}`, DAY)) > limits.perDay ? 'perDay' : null;
 }

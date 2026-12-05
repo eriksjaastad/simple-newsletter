@@ -22,6 +22,8 @@ export interface Sender {
   confirmContact(email: string): Promise<{ suppressed: boolean }>;
   removeContact(email: string): Promise<void>;
   sendMail(mail: Mail): Promise<{ id: string }>;
+  /** Throw if a broadcast could not be sent with this configuration. */
+  checkBroadcast(): void;
   sendBroadcast(broadcast: Broadcast): Promise<{ id: string; count?: number }>;
   /** Every contact the key's account holds, with ids so several keys can be de-duplicated. */
   countContacts(): Promise<{ count: number; ids: string[] }>;
